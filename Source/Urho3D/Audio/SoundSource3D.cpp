@@ -12,6 +12,7 @@
 #include "Urho3D/Core/Context.h"
 #include "Urho3D/Graphics/DebugRenderer.h"
 #include "Urho3D/Scene/Node.h"
+#include "Urho3D/Scene/Scene.h"
 
 namespace Urho3D
 {
@@ -49,6 +50,7 @@ void SoundSource3D::RegisterObject(Context* context)
     URHO3D_ATTRIBUTE("Inner Angle", float, innerAngle_, DEFAULT_ANGLE, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Outer Angle", float, outerAngle_, DEFAULT_ANGLE, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Rolloff Factor", float, rolloffFactor_, DEFAULT_ROLLOFF, AM_DEFAULT);
+    URHO3D_ATTRIBUTE("Doppler Factor", float, dopplerFactor_, 0.0f, AM_DEFAULT);
 }
 
 void SoundSource3D::DrawDebugGeometry(DebugRenderer* debug, bool depthTest)
@@ -79,7 +81,38 @@ void SoundSource3D::DrawDebugGeometry(DebugRenderer* debug, bool depthTest)
 void SoundSource3D::Update(float timeStep)
 {
     CalculateAttenuation();
+    UpdateDoppler(timeStep);
     SoundSource::Update(timeStep);
+}
+
+void SoundSource3D::UpdateDoppler(float timeStep)
+{
+    static constexpr float SPEED_OF_SOUND = 343.0f;
+    static constexpr float TELEPORT_SPEED = 200.0f;
+    Scene* scene = GetScene();
+    const float sceneStep = timeStep * (GetIgnoreSceneTimeScale() ? 1.0f : scene ? scene->GetEffectiveTimeScale() : 0.0f);
+    const bool same = dopplerListener_ && dopplerListener_ == lastDopplerListener_;
+    const float distance = listenerDistance_;
+    const float previous = lastListenerDistance_;
+    lastDopplerListener_ = dopplerListener_;
+    lastListenerDistance_ = distance;
+    if (dopplerFactor_ <= 0.0f || !same)
+    {
+        closingSpeed_ = 0.0f;
+        pitchScale_ = 1.0f;
+        return;
+    }
+    if (sceneStep <= M_EPSILON)
+        return;  // paused: keep the pitch
+    const float closing = (previous - distance) / sceneStep;
+    if (Abs(closing) > TELEPORT_SPEED)
+    {
+        closingSpeed_ = 0.0f;
+        pitchScale_ = 1.0f;
+        return;
+    }
+    closingSpeed_ += (closing - closingSpeed_) * Min(sceneStep * 10.0f, 1.0f);
+    pitchScale_ = Clamp(SPEED_OF_SOUND / (SPEED_OF_SOUND - closingSpeed_ * dopplerFactor_), 0.5f, 2.0f);
 }
 
 void SoundSource3D::SetDistanceAttenuation(float nearDistance, float farDistance, float rolloffFactor)
@@ -125,10 +158,11 @@ void SoundSource3D::CalculateAttenuation()
     if (!audio_)
         return;
 
+    dopplerListener_ = nullptr;
     float interval = farDistance_ - nearDistance_;
     if (node_)
     {
-        SoundListener* listener = audio_->GetListener();
+        SoundListener* listener = audio_->GetNearestListener(node_->GetWorldPosition(), GetScene());
 
         // Listener must either be sceneless or in the same scene, else attenuate sound to silence
         if (listener && listener->IsEnabledEffective() && (!listener->GetScene() || listener->GetScene() == GetScene()))
@@ -137,6 +171,8 @@ void SoundSource3D::CalculateAttenuation()
             Vector3 relativePos
                 (listenerNode->GetWorldRotation().Inverse() * (node_->GetWorldPosition() - listenerNode->GetWorldPosition()));
             float distance = relativePos.Length();
+            dopplerListener_ = listener;
+            listenerDistance_ = distance;
 
             // Distance attenuation
             if (interval > 0.0f)

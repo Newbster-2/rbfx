@@ -97,12 +97,15 @@ void ParticleEmitter::Update(const FrameInfo& frame)
 
     // Check active/inactive period switching
     periodTimer_ += lastTimeStep_;
+    bool emitNow = emitting_;
+    float emitTime = lastTimeStep_;
     if (emitting_)
     {
         float activeTime = effect_->GetActiveTime();
         if (activeTime && periodTimer_ >= activeTime)
         {
             emitting_ = false;
+            emitTime = Max(lastTimeStep_ - (periodTimer_ - activeTime), 0.0f);
             periodTimer_ -= activeTime;
         }
     }
@@ -121,9 +124,9 @@ void ParticleEmitter::Update(const FrameInfo& frame)
     }
 
     // Check for emitting new particles
-    if (emitting_)
+    if (emitNow)
     {
-        emissionTimer_ += lastTimeStep_;
+        emissionTimer_ += emitTime;
 
         float intervalMin = 1.0f / effect_->GetMaxEmissionRate();
         float intervalMax = 1.0f / effect_->GetMinEmissionRate();

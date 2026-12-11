@@ -15,6 +15,7 @@
 #include "Urho3D/Core/ProcessUtils.h"
 #include "Urho3D/Core/Profiler.h"
 #include "Urho3D/IO/Log.h"
+#include "Urho3D/Scene/Node.h"
 
 #include <SDL.h>
 
@@ -310,6 +311,39 @@ bool Audio::IsSoundTypePaused(const ea::string& type) const
 SoundListener* Audio::GetListener() const
 {
     return listener_;
+}
+
+void Audio::SetListeners(const ea::vector<SoundListener*>& listeners)
+{
+    listeners_.assign(listeners.begin(), listeners.end());
+}
+
+SoundListener* Audio::GetNearestListener(const Vector3& position, Scene* scene) const
+{
+    SoundListener* nearest = nullptr;
+    float best = M_INFINITY;
+    for (const WeakPtr<SoundListener>& listener : listeners_)
+    {
+        if (!listener || !listener->IsEnabledEffective() || (listener->GetScene() && listener->GetScene() != scene))
+            continue;
+        const float distance = (listener->GetNode()->GetWorldPosition() - position).LengthSquared();
+        if (distance < best)
+        {
+            best = distance;
+            nearest = listener;
+        }
+    }
+    return nearest ? nearest : listener_.Get();
+}
+
+bool Audio::HearsScene(Scene* scene) const
+{
+    if (listeners_.empty())
+        return true;
+    for (const WeakPtr<SoundListener>& listener : listeners_)
+        if (listener && listener->IsEnabledEffective() && listener->GetScene() == scene)
+            return true;
+    return false;
 }
 
 void Audio::AddSoundSource(SoundSource* soundSource)

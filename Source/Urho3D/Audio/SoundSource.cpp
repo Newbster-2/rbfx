@@ -315,6 +315,7 @@ void SoundSource::Update(float timeStep)
     if (!audio_)
         return;
 
+    unheard_ = !audio_->HearsScene(GetScene());
     const float effectiveTimeScale = GetEffectiveTimeScale();
     if (effectiveTimeScale == 0.0f)
         return;
@@ -360,7 +361,7 @@ void SoundSource::Mix(int dest[], unsigned samples, int mixRate, SpeakerMode mod
     if (effectiveTimeScale == 0.0f)
         return;
 
-    const float effectiveFrequency = frequency_ * effectiveTimeScale;
+    const float effectiveFrequency = frequency_ * effectiveTimeScale * pitchScale_;
 
     int streamFilledSize, outBytes;
 
@@ -1873,6 +1874,9 @@ void SoundSource::MixNull(float timeStep, float effectiveFrequency)
 
 float SoundSource::GetEffectiveTimeScale() const
 {
+    if (unheard_)
+        return 0.0f;
+
     if (ignoreSceneTimeScale_)
         return 1.0f;
 

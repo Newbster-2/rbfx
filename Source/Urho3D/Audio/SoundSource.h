@@ -119,6 +119,8 @@ public:
 
     /// Return true if sound source ignores scene time scale.
     bool GetIgnoreSceneTimeScale() const { return ignoreSceneTimeScale_; }
+    /// Return the pitch multiplier a derived class sets (SoundSource3D's Doppler; 1 = none).
+    float GetPitchScale() const { return pitchScale_; }
 
     /// Return whether is playing.
     /// @property
@@ -163,6 +165,10 @@ protected:
     float masterGain_{};
     /// Whether finished event should be sent on playback stop.
     bool sendFinishedEvent_;
+    /// No listener is in this source's scene (set by Update on the main thread; the mixer reads it).
+    bool unheard_{false};
+    /// Pitch multiplier set by a derived class each update (SoundSource3D's Doppler); the mixer reads it.
+    float pitchScale_{1.0f};
     /// Whether this source should output to the LFE.
     bool lowFrequency_{ false };
     /// Automatic removal mode.

@@ -11,6 +11,7 @@ namespace Urho3D
 {
 
 class Audio;
+class SoundListener;
 
 /// %Sound source component with three-dimensional position.
 class URHO3D_API SoundSource3D : public SoundSource
@@ -82,6 +83,19 @@ protected:
     float outerAngle_;
     /// Rolloff power factor.
     float rolloffFactor_;
+    /// Doppler strength: 0 off, 1 real.
+    float dopplerFactor_{0.0f};
+
+private:
+    /// Set pitchScale_ from the change in distance to the listener CalculateAttenuation used.
+    void UpdateDoppler(float timeStep);
+    /// The listener and its distance from the last CalculateAttenuation (null: none heard).
+    SoundListener* dopplerListener_{};
+    float listenerDistance_{};
+    /// The previous update's, and the smoothed closing speed (m/s, positive = approaching).
+    SoundListener* lastDopplerListener_{};
+    float lastListenerDistance_{};
+    float closingSpeed_{};
 };
 
 }

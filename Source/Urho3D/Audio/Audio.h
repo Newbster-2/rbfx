@@ -11,6 +11,7 @@
 #include "Urho3D/Audio/AudioDefs.h"
 #include "Urho3D/Core/Mutex.h"
 #include "Urho3D/Core/Object.h"
+#include "Urho3D/Math/Vector3.h"
 
 namespace Urho3D
 {
@@ -20,6 +21,7 @@ class Microphone;
 class Sound;
 class SoundListener;
 class SoundSource;
+class Scene;
 
 /// %Audio subsystem.
 class URHO3D_API Audio : public Object
@@ -56,6 +58,14 @@ public:
     /// Set active sound listener for 3D sounds.
     /// @property
     void SetListener(SoundListener* listener);
+    /// Set every listener for split-screen; 3D sources use the nearest one in their scene. Empty = SetListener's.
+    void SetListeners(const ea::vector<SoundListener*>& listeners);
+    /// Return the enabled listener in the scene nearest to the position, else the one SetListener gave.
+    SoundListener* GetNearestListener(const Vector3& position, Scene* scene) const;
+    /// Return whether a SetListeners listener is in the scene (true when none are set).
+    bool HearsScene(Scene* scene) const;
+    /// Return the SetListeners listeners (entries may be expired).
+    const ea::vector<WeakPtr<SoundListener>>& GetListeners() const { return listeners_; }
     /// Stop any sound source playing a certain sound clip.
     void StopSound(Sound* sound);
 
@@ -161,6 +171,8 @@ private:
     ea::vector<SoundSource*> soundSources_;
     /// Sound listener.
     WeakPtr<SoundListener> listener_;
+    /// Split-screen listeners (SetListeners).
+    ea::vector<WeakPtr<SoundListener>> listeners_;
     /// List of microphones being tracked.
     ea::vector< WeakPtr<Microphone> > microphones_;
 };
