@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "Urho3D/Urho3D.h"
+
 #include "Urho3D/Core/Mutex.h"
 #include "Urho3D/Core/Object.h"
 #include "Urho3D/Physics/PhysicsDefs.h"

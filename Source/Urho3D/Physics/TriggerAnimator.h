@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "Urho3D/Urho3D.h"
+
 #include "Urho3D/Scene/Component.h"
 #include "Urho3D/Graphics/Animation.h"
 

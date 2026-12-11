@@ -226,16 +226,11 @@ if (URHO3D_XR AND DESKTOP)
     endif ()
 endif ()
 
-if (URHO3D_MERGE_STATIC_LIBS)
-    list (APPEND PUBLIC_THIRD_PARTY_DEPENDENCIES Bullet)
-elseif (TARGET Bullet)
-    # This library can not be exported from .dll on windows platforms.
-    if (WEB AND BUILD_SHARED_LIBS)
-        # With this configuration public linking causes some symbols to be multiply defined.
-        target_link_libraries(Urho3D PRIVATE Bullet)
-        target_include_directories(Urho3D PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../ThirdParty/Bullet>)
+if (TARGET Jolt)
+    if (URHO3D_MERGE_STATIC_LIBS)
+        list (APPEND PUBLIC_THIRD_PARTY_DEPENDENCIES Jolt)
     else ()
-        target_link_libraries(Urho3D PUBLIC Bullet)
+        target_link_libraries(Urho3D PUBLIC Jolt)
     endif ()
 endif ()
 

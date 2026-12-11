@@ -5,13 +5,16 @@
 
 #pragma once
 
+#include "Urho3D/Urho3D.h"
+
 #include "Urho3D/IO/VectorBuffer.h"
 #include "Urho3D/Scene/Component.h"
 
-#include <Bullet/LinearMath/btMotionState.h>
-
-class btCompoundShape;
-class btRigidBody;
+namespace JPH
+{
+class Body;
+class Shape;
+}
 
 namespace Urho3D
 {
@@ -29,9 +32,11 @@ enum CollisionEventMode
 };
 
 /// Physics rigid body component.
-class URHO3D_API RigidBody : public Component, public btMotionState
+class URHO3D_API RigidBody : public Component
 {
     URHO3D_OBJECT(RigidBody, Component);
+
+    friend class PhysicsWorld;
 
 public:
     /// Construct.
@@ -46,12 +51,6 @@ public:
     void ApplyAttributes() override;
     /// Handle enabled/disabled state change.
     void OnSetEnabled() override;
-    /// Return initial world transform to Bullet.
-    /// @nobind
-    void getWorldTransform(btTransform& worldTrans) const override;
-    /// Update world transform from Bullet.
-    /// @nobind
-    void setWorldTransform(const btTransform& worldTrans) override;
     /// Visualize the component as debug geometry.
     void DrawDebugGeometry(DebugRenderer* debug, bool depthTest) override;
 
@@ -160,11 +159,14 @@ public:
     /// Return physics world.
     PhysicsWorld* GetPhysicsWorld() const { return physicsWorld_; }
 
-    /// Return Bullet rigid body.
-    btRigidBody* GetBody() const { return body_.get(); }
+    /// Return Jolt body.
+    JPH::Body* GetBody() const { return body_; }
 
-    /// Return Bullet compound collision shape.
-    btCompoundShape* GetCompoundShape() const { return compoundShape_.get(); }
+    /// Return whether the body is in the physics world.
+    bool IsInWorld() const { return inWorld_; }
+
+    /// Return Jolt root collision shape of the body.
+    const JPH::Shape* GetCompoundShape() const { return compoundShape_; }
 
     /// Return mass.
     /// @property
@@ -265,9 +267,9 @@ public:
 
     /// Apply new world transform after a simulation step. Called internally.
     void ApplyWorldTransform(const Vector3& newWorldPosition, const Quaternion& newWorldRotation);
-    /// Update mass and inertia to the Bullet rigid body. Readd body to world if necessary: if was in world and the Bullet collision shape to use changed.
+    /// Rebuild the root shape from the collision shapes and update mass and inertia to the Jolt body.
     void UpdateMass();
-    /// Update gravity parameters to the Bullet rigid body.
+    /// Update gravity parameters to the Jolt body.
     void UpdateGravity();
     /// Add a constraint that refers to this rigid body.
     void AddConstraint(Constraint* constraint);
@@ -278,6 +280,9 @@ public:
 
     /// Called before world origin is updated.
     void PrepareToWorldOriginUpdate() { hasSimulated_ = false; }
+    /// Return a counter that changes when the body is re-added, moved by force or gets a new shape.
+    /// @nobind
+    unsigned GetRevision() const { return revision_; }
 
 protected:
     /// Handle node being assigned.
@@ -294,13 +299,25 @@ private:
     void RemoveBodyFromWorld();
     /// Mark body dirty.
     void MarkBodyDirty() { readdBody_ = true; }
+    /// Apply the stored body settings to the Jolt body.
+    void ApplyBodySettings();
+    /// Apply mass, inertia and degrees of freedom to the Jolt body.
+    void ApplyMassProperties();
+    /// Move a kinematic body to the node transform and apply the gravity override. Called by PhysicsWorld before each step.
+    void PreStepSimulation(float timeStep);
+    /// Store the simulated pose. Called by PhysicsWorld after each step.
+    void CaptureSimulationPose();
+    /// Apply the simulated pose to the node, blended between the last two steps. Called by PhysicsWorld.
+    void ApplySimulationPose(float blend);
+    /// Reset the interpolation of the position, the rotation or both to the current body pose.
+    void ResetSimulationPose(bool position, bool rotation);
+    /// Return the allowed degrees of freedom as a JPH::EAllowedDOFs bit mask.
+    unsigned GetAllowedDOFs() const;
 
-    /// Bullet rigid body.
-    ea::unique_ptr<btRigidBody> body_;
-    /// Bullet compound collision shape.
-    ea::unique_ptr<btCompoundShape> compoundShape_;
-    /// Compound collision shape with center of mass offset applied.
-    ea::unique_ptr<btCompoundShape> shiftedCompoundShape_;
+    /// Jolt body.
+    JPH::Body* body_{};
+    /// Jolt root collision shape. It holds a reference.
+    JPH::Shape* compoundShape_{};
     /// Physics world.
     WeakPtr<PhysicsWorld> physicsWorld_;
     /// Constraints that refer to this rigid body.
@@ -317,6 +334,30 @@ private:
     unsigned collisionMask_;
     /// Collision event signaling mode.
     CollisionEventMode collisionEventMode_;
+    /// Stored body settings. They are applied when the Jolt body exists.
+    Vector3 linearFactor_{Vector3::ONE};
+    Vector3 angularFactor_{Vector3::ONE};
+    Vector3 anisotropicFriction_{Vector3::ONE};
+    /// Stored velocities. They are kept while the body is static or out of the world.
+    Vector3 linearVelocity_;
+    Vector3 angularVelocity_;
+    float linearDamping_{};
+    float angularDamping_{};
+    float linearRestThreshold_{0.8f};
+    float angularRestThreshold_{1.0f};
+    float friction_{0.5f};
+    float rollingFriction_{};
+    float restitution_{};
+    float contactProcessingThreshold_{1e18f};
+    float ccdRadius_{};
+    float ccdMotionThreshold_{};
+    /// Simulated pose of the previous and the current step, used for interpolation.
+    Vector3 previousPosition_;
+    Quaternion previousRotation_;
+    Vector3 currentPosition_;
+    Quaternion currentRotation_;
+    /// Whether the simulated pose must be applied to the node.
+    bool poseChanged_{};
     /// Last interpolated position from the simulation.
     mutable Vector3 lastPosition_;
     /// Last interpolated rotation from the simulation.
@@ -329,6 +370,8 @@ private:
     bool useGravity_;
     /// Readd body to world flag.
     bool readdBody_;
+    /// Counter of changes that can end a contact of a sleeping body.
+    unsigned revision_{};
     /// Body exists in world flag.
     bool inWorld_;
     /// Mass update enable flag.

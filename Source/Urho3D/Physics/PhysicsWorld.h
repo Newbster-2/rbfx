@@ -5,36 +5,31 @@
 
 #pragma once
 
+#include "Urho3D/Urho3D.h"
+
 #include "Urho3D/IO/VectorBuffer.h"
 #include "Urho3D/Math/BoundingBox.h"
 #include "Urho3D/Math/Sphere.h"
 #include "Urho3D/Math/Vector3.h"
 #include "Urho3D/Physics/CollisionGeometryDataCache.h"
+#include "Urho3D/Physics/ContactSignal.h"
 #include "Urho3D/Replica/NetworkId.h"
 #include "Urho3D/Scene/Component.h"
 
-#if defined(_MSC_VER)
-    #pragma warning(push)
-    #pragma warning(disable : 4005)
-#endif
-#include <Bullet/LinearMath/btIDebugDraw.h>
-#ifdef _MSC_VER
-    #pragma warning(pop)
-#endif
-
+#include <EASTL/map.h>
 #include <EASTL/optional.h>
 #include <EASTL/unique_ptr.h>
+#include <EASTL/unordered_map.h>
 
-class btCollisionConfiguration;
-class btCollisionShape;
-class btBroadphaseInterface;
-class btConstraintSolver;
-class btDiscreteDynamicsWorld;
-class btCustomDiscreteDynamicsWorld;
-class btDispatcher;
-class btDynamicsWorld;
-class btPersistentManifold;
-class btGhostPairCallback;
+namespace JPH
+{
+class Body;
+class ContactManifold;
+class ContactSettings;
+class GroupFilter;
+class PhysicsSystem;
+class Shape;
+}
 
 namespace Urho3D
 {
@@ -86,44 +81,52 @@ struct DelayedWorldTransform
     Quaternion worldRotation_;
 };
 
-/// Manifold pointers stored during collision processing.
-struct ManifoldPair
+/// Contact point of a collision pair. The normal points from the second body to the first body.
+struct PhysicsContact
 {
-    /// Construct with defaults.
-    ManifoldPair() :
-        manifold_(nullptr),
-        flippedManifold_(nullptr)
-    {
-    }
+    /// Worldspace position on the second body.
+    Vector3 position_;
+    /// Worldspace normal.
+    Vector3 normal_;
+    /// Distance between the surfaces, negative when they penetrate.
+    float distance_{};
+    /// Estimated normal impulse. It is 0 for triggers.
+    float impulse_{};
+};
 
-    /// Manifold without the body pointers flipped.
-    btPersistentManifold* manifold_;
-    /// Manifold with the body pointers flipped.
-    btPersistentManifold* flippedManifold_;
+/// Two bodies that are in contact.
+struct PhysicsCollisionPair
+{
+    /// First body, the one with the lower Jolt body ID.
+    WeakPtr<RigidBody> bodyA_;
+    /// Second body.
+    WeakPtr<RigidBody> bodyB_;
+    /// Revision of the first body in the last step in which Jolt reported the pair.
+    unsigned revisionA_{};
+    /// Revision of the second body in that step.
+    unsigned revisionB_{};
+    /// Contacts of the last step in which Jolt reported the pair.
+    ea::vector<PhysicsContact> contacts_;
 };
 
 /// Custom overrides of physics internals. To use overrides, must be set before the physics component is created.
 struct PhysicsWorldConfig
 {
-    PhysicsWorldConfig() :
-        collisionConfig_(nullptr)
-    {
-    }
-
-    /// Override for the collision configuration (default btDefaultCollisionConfiguration).
-    btCollisionConfiguration* collisionConfig_;
+    /// Maximum number of bodies in the Jolt physics system.
+    unsigned maxBodies_{65536};
+    /// Maximum number of body pairs in the Jolt broad phase.
+    unsigned maxBodyPairs_{65536};
+    /// Maximum number of contact constraints in the Jolt solver.
+    unsigned maxContactConstraints_{10240};
 };
 
 static const int DEFAULT_FPS = 60;
 static const float DEFAULT_MAX_NETWORK_ANGULAR_VELOCITY = 100.0f;
 
 /// Physics simulation world component. Should be added only to the root scene node.
-class URHO3D_API PhysicsWorld : public Component, public btIDebugDraw
+class URHO3D_API PhysicsWorld : public Component
 {
     URHO3D_OBJECT(PhysicsWorld, Component);
-
-    friend void InternalPreTickCallback(btDynamicsWorld* world, btScalar timeStep);
-    friend void InternalTickCallback(btDynamicsWorld* world, btScalar timeStep);
 
 public:
     /// Construct.
@@ -136,24 +139,6 @@ public:
 
     /// Set whether the physical world is updated manually by external code.
     void SetManualUpdate(bool enabled) { manualUpdate_ = enabled; }
-
-    /// Check if an AABB is visible for debug drawing.
-    bool isVisible(const btVector3& aabbMin, const btVector3& aabbMax) override;
-    /// Draw a physics debug line.
-    void drawLine(const btVector3& from, const btVector3& to, const btVector3& color) override;
-    /// Log warning from the physics engine.
-    void reportErrorWarning(const char* warningString) override;
-    /// Draw a physics debug contact point. Not implemented.
-    void drawContactPoint
-        (const btVector3& pointOnB, const btVector3& normalOnB, btScalar distance, int lifeTime, const btVector3& color) override;
-    /// Draw physics debug 3D text. Not implemented.
-    void draw3dText(const btVector3& location, const char* textString) override;
-
-    /// Set debug draw flags.
-    void setDebugMode(int debugMode) override { debugMode_ = debugMode; }
-
-    /// Return debug draw flags.
-    int getDebugMode() const override { return debugMode_; }
 
     /// Visualize the component as debug geometry.
     void DrawDebugGeometry(DebugRenderer* debug, bool depthTest) override;
@@ -182,7 +167,7 @@ public:
     /// Set whether to interpolate between simulation steps.
     /// @property
     void SetInterpolation(bool enable);
-    /// Set whether to use Bullet's internal edge utility for trimesh collisions. Disabled by default.
+    /// Set whether to use internal edge removal for trimesh collisions. Disabled by default.
     /// @property
     void SetInternalEdge(bool enable);
     /// Set split impulse collision mode. This is more accurate, but slower. Disabled by default.
@@ -204,8 +189,8 @@ public:
     /// Perform a physics world swept convex test using a user-supplied collision shape and return the first hit.
     void ConvexCast(PhysicsRaycastResult& result, CollisionShape* shape, const Vector3& startPos, const Quaternion& startRot,
         const Vector3& endPos, const Quaternion& endRot, unsigned collisionMask = M_MAX_UNSIGNED);
-    /// Perform a physics world swept convex test using a user-supplied Bullet collision shape and return the first hit.
-    void ConvexCast(PhysicsRaycastResult& result, btCollisionShape* shape, const Vector3& startPos, const Quaternion& startRot,
+    /// Perform a physics world swept convex test using a user-supplied Jolt collision shape and return the first hit.
+    void ConvexCast(PhysicsRaycastResult& result, const JPH::Shape* shape, const Vector3& startPos, const Quaternion& startRot,
         const Vector3& endPos, const Quaternion& endRot, unsigned collisionMask = M_MAX_UNSIGNED);
     /// Invalidate cached collision geometry for a model.
     void RemoveCachedGeometry(Model* model);
@@ -238,7 +223,7 @@ public:
     /// @property
     bool GetInterpolation() const { return interpolation_; }
 
-    /// Return whether Bullet's internal edge utility for trimesh collisions is enabled.
+    /// Return whether internal edge removal for trimesh collisions is enabled.
     /// @property
     bool GetInternalEdge() const { return internalEdge_; }
 
@@ -265,6 +250,8 @@ public:
     void AddConstraint(Constraint* constraint);
     /// Remove a constraint. Called by Constraint.
     void RemoveConstraint(Constraint* constraint);
+    /// Disable or restore collision of a body pair, see MakeBodyPairKey(). Calls are counted. Do not call during Update().
+    void SetBodyPairDisabled(unsigned long long bodyPair, bool disabled);
     /// Add a delayed world transform assignment. Called by RigidBody.
     void AddDelayedWorldTransform(const DelayedWorldTransform& transform);
     /// Add debug geometry to the debug renderer.
@@ -274,8 +261,11 @@ public:
     /// Set debug geometry depth test mode. Called both by PhysicsWorld itself and physics components.
     void SetDebugDepthTest(bool enable);
 
-    /// Return the Bullet physics world.
-    btDiscreteDynamicsWorld* GetWorld() const;
+    /// Return the Jolt physics system.
+    JPH::PhysicsSystem* GetWorld() const;
+    /// Return the Jolt group filter that applies the collision layer and mask test. Called by RigidBody.
+    /// @nobind
+    JPH::GroupFilter* GetGroupFilter() const;
 
     /// Return trimesh collision geometry cache.
     CollisionGeometryDataCache& GetTriMeshCache() { return *triMeshCache_; }
@@ -292,11 +282,31 @@ public:
     /// Return whether node dirtying should be disregarded.
     bool IsApplyingTransforms() const { return applyingTransforms_; }
 
-    /// Return whether is currently inside the Bullet substep loop.
+    /// Return whether is currently inside the simulation substep loop.
     bool IsSimulating() const { return simulating_; }
 
     /// Overrides of the internal configuration.
     static struct PhysicsWorldConfig config;
+
+private:
+    /// True during the Jolt update. It must be before the contact signals.
+    bool inJoltUpdate_{};
+
+public:
+    /// Contact signals. The handlers run on job threads, at the same time as other handlers. They must be thread-safe.
+    /// Handlers can read the bodies but must not change them or the scene.
+    /// The user data of a Jolt body is its RigidBody: reinterpret_cast<RigidBody*>(body.GetUserData()).
+    /// It is null for a body without RigidBody, for example the inner body of a KinematicCharacterController.
+    /// Subscribe and Unsubscribe only on the main thread and outside of the Jolt update.
+    ///
+    /// Validate a contact of two bodies, in any order. Set accept to false to reject it. Do not set it to true.
+    /// Pairs that a constraint disables are rejected before this signal. Jolt can reuse the cached contacts of
+    /// a pair without a new validation, while the bodies do not move relative to each other.
+    ContactSignal<void(const JPH::Body& body1, const JPH::Body& body2, bool& accept)> OnContactValidate{inJoltUpdate_};
+    /// Change the settings of an added or persisted contact. The wrapper records the contact after the handlers,
+    /// so the collision event impulses and the rolling friction use the changed settings.
+    ContactSignal<void(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold,
+        JPH::ContactSettings& settings)> OnContactSettings{inJoltUpdate_};
 
 protected:
     /// Handle scene being assigned.
@@ -307,6 +317,16 @@ private:
     void HandleSceneSubsystemUpdate(StringHash eventType, VariantMap& eventData);
     /// Handle world origin update.
     void HandleWorldOriginUpdate(StringHash eventType, VariantMap& eventData);
+    /// Handle the bounce of a particle.
+    void HandleParticleBounce(StringHash eventType, VariantMap& eventData);
+#ifdef URHO3D_NAVIGATION
+    void HandleNavigationGeometryCollect(StringHash eventType, VariantMap& eventData);
+    void HandleNavigationGeometryBuild(StringHash eventType, VariantMap& eventData);
+#endif
+    /// Handle the events of the network synchronization.
+    void HandlePhysicsSyncSetup(StringHash eventType, VariantMap& eventData);
+    void HandlePhysicsSyncFrequency(StringHash eventType, VariantMap& eventData);
+    void HandlePhysicsSyncUpdate(StringHash eventType, VariantMap& eventData);
     /// Trigger before physics update, before any of simulation steps.
     void PreUpdate(float timeStep);
     /// Trigger after physics update, after all of simulation steps.
@@ -318,17 +338,12 @@ private:
     /// Send accumulated collision events.
     void SendCollisionEvents();
     void ApplyDelayedWorldTransforms();
+    /// Run the simulation steps and apply the new transforms to the nodes.
+    void StepSimulation(unsigned numSteps, float fixedTimeStep, float overtime);
 
-    /// Bullet collision configuration.
-    btCollisionConfiguration* collisionConfiguration_{};
-    /// Bullet collision dispatcher.
-    ea::unique_ptr<btDispatcher> collisionDispatcher_;
-    /// Bullet collision broadphase.
-    ea::unique_ptr<btBroadphaseInterface> broadphase_;
-    /// Bullet constraint solver.
-    ea::unique_ptr<btConstraintSolver> solver_;
-    /// Bullet physics world.
-    ea::unique_ptr<btCustomDiscreteDynamicsWorld> world_;
+    /// Jolt physics system and the objects it uses.
+    struct JoltData;
+    ea::unique_ptr<JoltData> jolt_;
     /// Extra weak pointer to scene to allow for cleanup in case the world is destroyed before other components.
     WeakPtr<Scene> scene_;
     /// Rigid bodies in the world.
@@ -337,10 +352,10 @@ private:
     ea::vector<CollisionShape*> collisionShapes_;
     /// Constraints in the world.
     ea::vector<Constraint*> constraints_;
-    /// Collision pairs on this frame.
-    ea::unordered_map<ea::pair<WeakPtr<RigidBody>, WeakPtr<RigidBody> >, ManifoldPair> currentCollisions_;
-    /// Collision pairs on the previous frame. Used to check if a collision is "new." Manifolds are not guaranteed to exist anymore.
-    ea::unordered_map<ea::pair<WeakPtr<RigidBody>, WeakPtr<RigidBody> >, ManifoldPair> previousCollisions_;
+    /// Collision pairs on this step. The key holds both Jolt body IDs, so the event order is deterministic.
+    ea::map<unsigned long long, PhysicsCollisionPair> currentCollisions_;
+    /// Collision pairs on the previous step.
+    ea::map<unsigned long long, PhysicsCollisionPair> previousCollisions_;
     /// Delayed (parented) world transform assignments.
     ea::unordered_map<RigidBody*, DelayedWorldTransform> delayedWorldTransforms_;
     /// Cache for trimesh geometry data by model and LOD level.
@@ -369,6 +384,8 @@ private:
     bool updateEnabled_{true};
     /// Whether update is invoked manually.
     bool manualUpdate_{};
+    /// Interpolation flag before network synchronization. Set only while synchronized.
+    ea::optional<bool> wasInterpolated_;
     /// Interpolation flag.
     bool interpolation_{true};
     /// Use internal edge utility flag.
@@ -377,18 +394,19 @@ private:
     bool applyingTransforms_{};
     /// Simulating flag.
     bool simulating_{};
+    /// Split impulse flag. shortcut: stored only, Jolt has no split impulse mode.
+    bool splitImpulse_{};
     /// Debug draw depth test mode.
     bool debugDepthTest_{};
     /// Debug renderer.
     DebugRenderer* debugRenderer_{};
-    /// Debug draw flags.
-    int debugMode_{};
-    /// GhostPair Callback
-    btGhostPairCallback* ghostPairCallback_{nullptr};
 };
 
 /// Register Physics library objects.
 /// @nobind
 void URHO3D_API RegisterPhysicsLibrary(Context* context);
+/// Set up the global Jolt state: allocator, factory and types. It is safe to call more than once.
+/// @nobind
+void URHO3D_API InitializeJolt();
 
 }

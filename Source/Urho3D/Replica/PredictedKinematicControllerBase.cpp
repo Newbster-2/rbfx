@@ -6,7 +6,7 @@
 
 #include "Urho3D/Replica/PredictedKinematicControllerBase.h"
 
-#if defined(URHO3D_NETWORK) && !defined(URHO3D_PHYSICS)
+#if defined(URHO3D_NETWORK)
     #include "Urho3D/Core/Context.h"
     #include "Urho3D/Core/CoreEvents.h"
     #include "Urho3D/Network/NetworkEvents.h"

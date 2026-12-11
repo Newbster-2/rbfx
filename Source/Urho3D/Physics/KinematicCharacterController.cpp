@@ -3,9 +3,8 @@
 // This work is licensed under the terms of the MIT license.
 // For a copy, see <https://opensource.org/licenses/MIT> or the accompanying LICENSE file.
 
-#include "Urho3D/Precompiled.h"
-
 #include "Urho3D/Core/Context.h"
+#include "Urho3D/Graphics/DebugRenderer.h"
 #include "Urho3D/IO/Log.h"
 #include "Urho3D/Physics/KinematicCharacterController.h"
 #include "Urho3D/Physics/PhysicsEvents.h"
@@ -13,33 +12,88 @@
 #include "Urho3D/Physics/PhysicsWorld.h"
 #include "Urho3D/Scene/Scene.h"
 
-#include <Bullet/BulletDynamics/Character/btKinematicCharacterController.h>
-#include <Bullet/BulletDynamics/Dynamics/btDiscreteDynamicsWorld.h>
-#include <BulletCollision/CollisionDispatch/btGhostObject.h>
-#include <BulletCollision/CollisionShapes/btCapsuleShape.h>
-#include <BulletCollision/CollisionShapes/btConvexShape.h>
-
-#include <cassert>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/ShapeFilter.h>
+#include <Jolt/Physics/PhysicsSystem.h>
 
 namespace Urho3D
 {
 
-btKinematicCharacterController* newKinematicCharCtrl(btPairCachingGhostObject *ghostCGO,
-                                                     btConvexShape *shape, float stepHeight, const btVector3 &upVec)
+namespace
 {
-    return new btKinematicCharacterController(ghostCGO, shape, stepHeight, upVec);
-}
 
-#include "Urho3D/DebugNew.h"
+/// Layer and mask test of the original physics. Optionally accepts trigger bodies only.
+class CharacterBodyFilter : public JPH::BodyFilter
+{
+public:
+    CharacterBodyFilter(
+        const PhysicsWorld* world, unsigned layer, unsigned mask, unsigned ignoredBody, bool triggersOnly = false)
+        : group_(world->GetGroupFilter(), layer, mask)
+        , ignoredBody_(ignoredBody)
+        , triggersOnly_(triggersOnly)
+    {
+    }
 
-//=============================================================================
-//=============================================================================
+    bool ShouldCollide(const JPH::BodyID& bodyID) const override
+    {
+        return bodyID.GetIndexAndSequenceNumber() != ignoredBody_;
+    }
+
+    bool ShouldCollideLocked(const JPH::Body& body) const override
+    {
+        if (triggersOnly_ && (!body.IsSensor() || body.GetUserData() == 0))
+            return false;
+        return group_.CanCollide(body.GetCollisionGroup());
+    }
+
+private:
+    JPH::CollisionGroup group_;
+    unsigned ignoredBody_;
+    bool triggersOnly_;
+};
+
+/// Stops the push of dynamic bodies on a trigger character. Kinematic lifts must still carry it.
+class TriggerContactListener : public JPH::CharacterContactListener
+{
+public:
+    void OnContactAdded(const JPH::CharacterVirtual*, const JPH::CharacterContact& contact,
+        JPH::CharacterContactSettings& settings) override
+    {
+        Apply(contact, settings);
+    }
+
+    void OnContactPersisted(const JPH::CharacterVirtual*, const JPH::CharacterContact& contact,
+        JPH::CharacterContactSettings& settings) override
+    {
+        Apply(contact, settings);
+    }
+
+private:
+    static void Apply(const JPH::CharacterContact& contact, JPH::CharacterContactSettings& settings)
+    {
+        if (contact.mMotionTypeB == JPH::EMotionType::Dynamic)
+        {
+            settings.mCanPushCharacter = false;
+            settings.mCanReceiveImpulses = false;
+        }
+    }
+};
+
+TriggerContactListener triggerContactListener;
+
+} // namespace
+
 KinematicCharacterController::KinematicCharacterController(Context* context)
     : Component(context)
 {
-    pairCachingGhostObject_ = ea::make_unique<btPairCachingGhostObject>();
-    SetTrigger(true);
-
     physicsCollisionData_[PhysicsCollision::P_TRIGGER] = true;
     physicsCollisionData_[PhysicsCollision::P_CONTACTS] = VariantVector{};
 
@@ -87,6 +141,8 @@ void KinematicCharacterController::ApplyAttributes()
     if (readdToWorld_)
     {
         ApplySettings(true);
+        if (node_)
+            WarpKinematic(node_->GetWorldPosition());
         readdToWorld_ = false;
     }
 }
@@ -98,13 +154,10 @@ void KinematicCharacterController::OnSetEnabled()
 
 void KinematicCharacterController::ReleaseKinematic()
 {
-    if (kinematicController_ != nullptr)
-    {
-        RemoveKinematicFromWorld();
-    }
-
-    kinematicController_.reset();
-    pairCachingGhostObject_.reset();
+    RemoveKinematicFromWorld();
+    if (shape_)
+        shape_->Release();
+    shape_ = nullptr;
 }
 
 void KinematicCharacterController::OnNodeSet(Node* previousNode, Node* currentNode)
@@ -121,34 +174,78 @@ void KinematicCharacterController::OnSceneSet(Scene* previousScene, Scene* scene
             URHO3D_LOGWARNING(GetTypeName() + " should not be created to the root scene node");
 
         physicsWorld_ = scene->GetOrCreateComponent<PhysicsWorld>();
-
-        if (physicsWorld_)
-        {
-            ActivateIfEnabled();
-        }
-        SubscribeToEvent(physicsWorld_, E_PHYSICSPREUPDATE, URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsPreUpdate));
-        SubscribeToEvent(physicsWorld_, E_PHYSICSPOSTSTEP, URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsPostStep));
-        SubscribeToEvent(physicsWorld_, E_PHYSICSPOSTUPDATE, URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsPostUpdate));
+        ActivateIfEnabled();
+        SubscribeToEvent(
+            physicsWorld_, E_PHYSICSPREUPDATE, URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsPreUpdate));
+        SubscribeToEvent(physicsWorld_, E_PHYSICSCHARACTERSTEP,
+            URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsCharacterStep));
+        SubscribeToEvent(
+            physicsWorld_, E_PHYSICSPOSTSTEP, URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsPostStep));
+        SubscribeToEvent(
+            physicsWorld_, E_PHYSICSPOSTUPDATE, URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsPostUpdate));
     }
     else
     {
         RemoveKinematicFromWorld();
-        UnsubscribeFromEvent(physicsWorld_, E_PHYSICSPREUPDATE);
-        UnsubscribeFromEvent(physicsWorld_, E_PHYSICSPOSTSTEP);
-        UnsubscribeFromEvent(physicsWorld_, E_PHYSICSPOSTUPDATE);
+        UnsubscribeFromAllEvents();
     }
 }
 
 void KinematicCharacterController::HandlePhysicsPreUpdate(StringHash eventType, VariantMap& eventData)
 {
-    if (!IsEnabledEffective())
+    if (!IsEnabledEffective() || !character_)
         return;
 
     const Vector3 position = node_->GetWorldPosition();
     if (!position.Equals(latestPosition_, M_LARGE_EPSILON))
-    {
         WarpKinematic(position);
-    }
+}
+
+void KinematicCharacterController::HandlePhysicsCharacterStep(StringHash eventType, VariantMap& eventData)
+{
+    if (!IsEnabledEffective() || !character_)
+        return;
+
+    const float timeStep = eventData[PhysicsCharacterStep::P_TIMESTEP].GetFloat();
+    if (timeStep <= 0.0f)
+        return;
+
+    // shortcut: the angular velocity only decays, it does not rotate the shape.
+    // The original never rotates the node by it.
+    angularVelocity_ *= Pow(1.0f - angularDamping_, timeStep);
+
+    const float damping = Pow(1.0f - linearDamping_, timeStep);
+    walkIncrement_ *= damping;
+    verticalVelocity_ = verticalVelocity_ * damping - gravity_.Length() * timeStep;
+    verticalVelocity_ = Clamp(verticalVelocity_, -Abs(fallSpeed_), Max(currentJumpSpeed_, 0.0f));
+
+    JPH::PhysicsSystem* system = physicsWorld_->GetWorld();
+    const JPH::Vec3 up = ToJoltVec3(up_);
+    character_->SetLinearVelocity(
+        ToJoltVec3(walkIncrement_ / timeStep + (verticalVelocity_ > 0.0f ? jumpAxis_ : up_) * verticalVelocity_));
+
+    JPH::CharacterVirtual::ExtendedUpdateSettings settings;
+    settings.mStickToFloorStepDown = -stepHeight_ * up;
+    settings.mWalkStairsStepUp = stepHeight_ * up;
+
+    static JPH::TempAllocatorMalloc allocator;
+    const JPH::RVec3 oldPosition = character_->GetPosition();
+    character_->ExtendedUpdate(timeStep, ToJoltVec3(gravity_), settings,
+        system->GetDefaultBroadPhaseLayerFilter(OBJECT_LAYER_MOVING),
+        system->GetDefaultLayerFilter(OBJECT_LAYER_MOVING),
+        CharacterBodyFilter(physicsWorld_, colLayer_, colMask_, innerBodyId_), JPH::ShapeFilter(), allocator);
+
+    onGround_ = character_->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround && verticalVelocity_ <= 0.0f;
+    const float rise = JPH::Vec3(character_->GetPosition() - oldPosition).Dot(up);
+    // Stop on the floor, and stop the rise at a ceiling
+    if (onGround_
+        || (verticalVelocity_ > 0.0f && rise < 0.5f * verticalVelocity_ * jumpAxis_.DotProduct(up_) * timeStep))
+        verticalVelocity_ = 0.0f;
+
+    // The physics step moves the inner body to the new position and gives it the matching velocity
+    if (innerBodyId_ != M_MAX_UNSIGNED)
+        system->GetBodyInterface().MoveKinematic(
+            JPH::BodyID(innerBodyId_), character_->GetPosition(), character_->GetRotation(), timeStep);
 }
 
 void KinematicCharacterController::HandlePhysicsPostStep(StringHash eventType, VariantMap& eventData)
@@ -162,12 +259,16 @@ void KinematicCharacterController::HandlePhysicsPostStep(StringHash eventType, V
 
 void KinematicCharacterController::HandlePhysicsPostUpdate(StringHash eventType, VariantMap& eventData)
 {
-    if (!IsEnabledEffective())
+    if (!IsEnabledEffective() || !character_)
         return;
 
+    // An event handler can remove this component
+    const SharedPtr<KinematicCharacterController> keepAlive(this);
     ActivateTriggers();
+    if (!node_ || !physicsWorld_)
+        return;
 
-    if (physicsWorld_ && physicsWorld_->GetInterpolation())
+    if (physicsWorld_->GetInterpolation())
     {
         const float timeStep = eventData[PhysicsPostUpdate::P_TIMESTEP].GetFloat();
         const float overtime = eventData[PhysicsPostUpdate::P_OVERTIME].GetFloat();
@@ -176,122 +277,141 @@ void KinematicCharacterController::HandlePhysicsPostUpdate(StringHash eventType,
         latestPosition_ = Lerp(previousPosition_, nextPosition_, overtime * updateFrequency) + positionOffset_;
     }
     else
-    {
         latestPosition_ = nextPosition_;
-    }
 
     node_->SetWorldPosition(latestPosition_);
 }
 
-void KinematicCharacterController::SendCollisionEvent(StringHash physicsEvent, StringHash nodeEvent,
-    RigidBody* otherBody)
+void KinematicCharacterController::SendCollisionEvent(
+    StringHash physicsEvent, StringHash nodeEvent, RigidBody* otherBody)
 {
     if (!otherBody)
         return;
 
+    const SharedPtr<Node> node(GetNode());
+    const SharedPtr<Node> otherNode(otherBody->GetNode());
     {
         using namespace PhysicsCollision;
-        physicsCollisionData_[P_NODEB] = otherBody->GetNode();
+        physicsCollisionData_[P_NODEB] = otherNode;
         physicsCollisionData_[P_BODYB] = otherBody;
         SendEvent(physicsEvent, physicsCollisionData_);
     }
 
-    if (GetNode())
+    if (node)
     {
         using namespace NodeCollision;
         nodeCollisionData_[P_BODY].Clear();
-        nodeCollisionData_[P_OTHERNODE] = otherBody->GetNode();
+        nodeCollisionData_[P_OTHERNODE] = otherNode;
         nodeCollisionData_[P_OTHERBODY] = otherBody;
-        GetNode()->SendEvent(nodeEvent, nodeCollisionData_);
+        node->SendEvent(nodeEvent, nodeCollisionData_);
     }
-    if (otherBody->GetNode())
+    if (otherNode)
     {
         using namespace NodeCollision;
         nodeCollisionData_[P_BODY] = otherBody;
-        nodeCollisionData_[P_OTHERNODE] = GetNode();
+        nodeCollisionData_[P_OTHERNODE] = node;
         nodeCollisionData_[P_OTHERBODY].Clear();
-        otherBody->GetNode()->SendEvent(nodeEvent, nodeCollisionData_);
+        otherNode->SendEvent(nodeEvent, nodeCollisionData_);
     }
 }
 
 void KinematicCharacterController::ActivateTriggers()
 {
-    if (!activateTriggers_)
+    if (!activateTriggers_ || !physicsWorld_ || !character_)
         return;
 
     physicsCollisionData_[PhysicsCollision::P_NODEA] = GetNode();
     physicsCollisionData_[PhysicsCollision::P_BODYA] = static_cast<RigidBody*>(nullptr);
 
-    activeTriggerFlag_ = !activeTriggerFlag_;
-    const int num = kinematicController_->getGhostObject()->getNumOverlappingObjects();
-    for (int i = 0; i < num; ++i)
-    {
-        if (const auto* other = kinematicController_->getGhostObject()->getOverlappingObject(i))
-        {
-            // Send event when touching trigger
-            if (other->getUserPointer() && !other->hasContactResponse())
-            {
-                SharedPtr<RigidBody> body{static_cast<RigidBody*>(other->getUserPointer())};
-                if (body && body->GetNode())
-                {
-                    auto itPair = activeTriggerContacts_.emplace(body, activeTriggerFlag_);
-                    if (!itPair.second)
-                    {
-                        itPair.first->second = activeTriggerFlag_;
+    JPH::PhysicsSystem* system = physicsWorld_->GetWorld();
+    JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
+    system->GetNarrowPhaseQuery().CollideShape(character_->GetShape(), JPH::Vec3::sReplicate(1.0f),
+        JPH::RMat44::sRotationTranslation(character_->GetRotation(), character_->GetPosition()),
+        JPH::CollideShapeSettings(), character_->GetPosition(), collector,
+        system->GetDefaultBroadPhaseLayerFilter(OBJECT_LAYER_MOVING),
+        system->GetDefaultLayerFilter(OBJECT_LAYER_MOVING),
+        CharacterBodyFilter(physicsWorld_, colLayer_, colMask_, innerBodyId_, true));
 
-                        SendCollisionEvent(E_PHYSICSCOLLISION, E_NODECOLLISION, body);
-                    }
-                    else
-                    {
-                        SendCollisionEvent(E_PHYSICSCOLLISIONSTART, E_NODECOLLISIONSTART, body);
-                    }
-                }
-            }
-        }
+    // Collect the bodies first: an event handler can remove bodies
+    ea::vector<SharedPtr<RigidBody>> bodies;
+    for (const JPH::CollideShapeResult& hit : collector.mHits)
+    {
+        const JPH::uint64 userData = system->GetBodyInterface().GetUserData(hit.mBodyID2);
+        if (userData)
+            bodies.emplace_back(reinterpret_cast<RigidBody*>(userData));
     }
 
-    for (auto itKV = activeTriggerContacts_.begin(), last = activeTriggerContacts_.end(); itKV != last;)
+    // Update the contact list before the events, because an event handler can remove this component
+    activeTriggerFlag_ = !activeTriggerFlag_;
+    ea::vector<ea::pair<SharedPtr<RigidBody>, StringHash>> events;
+    for (const SharedPtr<RigidBody>& body : bodies)
     {
-        if (itKV->second != activeTriggerFlag_)
+        auto itPair = activeTriggerContacts_.emplace(body, activeTriggerFlag_);
+        if (itPair.second)
+            events.emplace_back(body, E_PHYSICSCOLLISIONSTART);
+        else if (itPair.first->second != activeTriggerFlag_)
         {
-            SendCollisionEvent(E_PHYSICSCOLLISIONEND, E_NODECOLLISIONEND, itKV->first);
-
-            itKV = activeTriggerContacts_.erase(itKV);
+            itPair.first->second = activeTriggerFlag_;
+            events.emplace_back(body, E_PHYSICSCOLLISION);
+        }
+    }
+    for (auto it = activeTriggerContacts_.begin(); it != activeTriggerContacts_.end();)
+    {
+        if (it->second != activeTriggerFlag_)
+        {
+            events.emplace_back(it->first, E_PHYSICSCOLLISIONEND);
+            it = activeTriggerContacts_.erase(it);
         }
         else
-        {
-            ++itKV;
-        }
+            ++it;
+    }
+
+    // An event handler can remove this component or its node
+    const SharedPtr<KinematicCharacterController> keepAlive(this);
+    for (const auto& [body, event] : events)
+    {
+        const StringHash nodeEvent = event == E_PHYSICSCOLLISIONSTART ? E_NODECOLLISIONSTART
+            : event == E_PHYSICSCOLLISION                           ? E_NODECOLLISION
+                                                                    : E_NODECOLLISIONEND;
+        SendCollisionEvent(event, nodeEvent, body);
+        if (!node_)
+            return;
     }
 }
 
-btCapsuleShape* KinematicCharacterController::GetOrCreateShape()
+JPH::Shape* KinematicCharacterController::GetOrCreateShape()
 {
     if (!shape_)
-    {
         ResetShape();
-    }
-    return shape_.get();
+    return shape_;
 }
 
 void KinematicCharacterController::ResetShape()
 {
-    shape_ = ea::make_unique<btCapsuleShape>(diameter_ * 0.5f, Max(height_ - diameter_, 0.0f));
-    if (pairCachingGhostObject_)
+    const float radius = Max(diameter_, 0.02f) * 0.5f;
+    const float halfHeight = GetHalfHeight();
+    JPH::Shape* shape = halfHeight > 0.0f ? static_cast<JPH::Shape*>(new JPH::CapsuleShape(halfHeight, radius))
+                                          : static_cast<JPH::Shape*>(new JPH::SphereShape(radius));
+    shape->AddRef();
+    if (shape_)
+        shape_->Release();
+    shape_ = shape;
+
+    if (character_ && physicsWorld_)
     {
-        pairCachingGhostObject_->setCollisionShape(shape_.get());
-    }
-    if (kinematicController_)
-    {
-        kinematicController_->setCollisionShape(shape_.get());
+        JPH::PhysicsSystem* system = physicsWorld_->GetWorld();
+        static JPH::TempAllocatorMalloc allocator;
+        character_->SetShape(shape_, FLT_MAX, system->GetDefaultBroadPhaseLayerFilter(OBJECT_LAYER_MOVING),
+            system->GetDefaultLayerFilter(OBJECT_LAYER_MOVING),
+            CharacterBodyFilter(physicsWorld_, colLayer_, colMask_, innerBodyId_), JPH::ShapeFilter(), allocator);
+        UpdateInnerBody();
     }
 }
 
 void KinematicCharacterController::ActivateIfEnabled()
 {
     const bool isEnabled = IsEnabledEffective();
-    const bool isAdded = IsAddedToWorld();
-    if (isEnabled != isAdded)
+    if (isEnabled != IsAddedToWorld())
     {
         if (isEnabled)
             AddKinematicToWorld();
@@ -302,132 +422,122 @@ void KinematicCharacterController::ActivateIfEnabled()
 
 void KinematicCharacterController::AddKinematicToWorld()
 {
-    if (physicsWorld_)
-    {
-        if (kinematicController_ == nullptr)
-        {
-            btCapsuleShape* btColShape = GetOrCreateShape();
-            pairCachingGhostObject_->setCollisionShape(btColShape);
+    if (!physicsWorld_ || !node_ || character_)
+        return;
 
-            kinematicController_ = ea::make_unique<btKinematicCharacterController>(
-                pairCachingGhostObject_.get(), btColShape, stepHeight_, ToBtVector3(Vector3::UP));
-        }
+    JPH::CharacterVirtualSettings settings;
+    settings.mShape = GetOrCreateShape();
+    // Only contacts on the lower cap support the character
+    settings.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), GetHalfHeight());
+    character_ = ea::make_unique<JPH::CharacterVirtual>(&settings,
+        ToJoltVec3(node_->GetWorldPosition() + colShapeOffset_), JPH::Quat::sIdentity(), physicsWorld_->GetWorld());
 
-        if (pairCachingGhostObject_->getWorldArrayIndex() < 0)
-        {
-            // apply default settings
-            ApplySettings(false);
-
-            btDiscreteDynamicsWorld *phyicsWorld = physicsWorld_->GetWorld();
-            phyicsWorld->addCollisionObject(pairCachingGhostObject_.get(), colLayer_, colMask_);
-            phyicsWorld->addAction(kinematicController_.get());
-        }
-    }
+    ApplySettings(false);
+    WarpKinematic(node_->GetWorldPosition());
+    UpdateInnerBody();
 }
 
 void KinematicCharacterController::ApplySettings(bool readdToWorld)
 {
-    kinematicController_->setGravity(ToBtVector3(gravity_));
-    kinematicController_->setLinearDamping(linearDamping_);
-    kinematicController_->setAngularDamping(angularDamping_);
-    kinematicController_->setStepHeight(stepHeight_);
-    kinematicController_->setMaxJumpHeight(maxJumpHeight_);
-    kinematicController_->setMaxSlope(M_DEGTORAD * maxSlope_);
-    kinematicController_->setJumpSpeed(jumpSpeed_);
-    kinematicController_->setFallSpeed(fallSpeed_);
+    if (!character_ || !node_)
+        return;
 
-    if (readdToWorld && pairCachingGhostObject_)
+    // A zero gravity keeps the last up direction, as in the original physics
+    if (gravity_ != Vector3::ZERO)
+        up_ = -gravity_.Normalized();
+    character_->SetUp(ToJoltVec3(up_));
+    character_->SetRotation(ToJoltQuat(Quaternion(Vector3::UP, up_)));
+    character_->SetMaxSlopeAngle(M_DEGTORAD * maxSlope_);
+    // A trigger character does not push dynamic bodies. A non-trigger one has the Jolt default strength.
+    character_->SetMass(trigger_ ? 0.0f : 70.0f);
+    character_->SetMaxStrength(trigger_ ? 0.0f : 100.0f);
+    character_->SetListener(trigger_ ? &triggerContactListener : nullptr);
+
+    if (readdToWorld)
+        UpdateInnerBody();
+}
+
+void KinematicCharacterController::UpdateInnerBody()
+{
+    DestroyInnerBody();
+    if (!character_ || !physicsWorld_)
+        return;
+
+    // CharacterVirtual can own an inner body, but its destructor then needs a live PhysicsSystem.
+    // The world can be destroyed first, so this component owns the body.
+    JPH::BodyCreationSettings settings(shape_, character_->GetPosition(), character_->GetRotation(),
+        JPH::EMotionType::Kinematic, OBJECT_LAYER_MOVING);
+    settings.mIsSensor = trigger_;
+    settings.mAllowSleeping = false;
+    settings.mCollisionGroup = JPH::CollisionGroup(physicsWorld_->GetGroupFilter(), colLayer_, colMask_);
+    // The user data stays 0: PhysicsWorld queries hit the character with a null body, as the original ray hit does.
+    const JPH::BodyID id =
+        physicsWorld_->GetWorld()->GetBodyInterface().CreateAndAddBody(settings, JPH::EActivation::Activate);
+    if (id.IsInvalid())
+        URHO3D_LOGERROR("Can not create the character body, the maximum number of bodies is reached");
+    else
+        innerBodyId_ = id.GetIndexAndSequenceNumber();
+}
+
+void KinematicCharacterController::DestroyInnerBody()
+{
+    // A destroyed world already destroyed its bodies
+    if (physicsWorld_ && innerBodyId_ != M_MAX_UNSIGNED)
     {
-        btDiscreteDynamicsWorld *phyicsWorld = physicsWorld_->GetWorld();
-        phyicsWorld->removeCollisionObject(pairCachingGhostObject_.get());
-        phyicsWorld->addCollisionObject(pairCachingGhostObject_.get(), colLayer_, colMask_);
+        JPH::BodyInterface& bodyInterface = physicsWorld_->GetWorld()->GetBodyInterface();
+        bodyInterface.RemoveBody(JPH::BodyID(innerBodyId_));
+        bodyInterface.DestroyBody(JPH::BodyID(innerBodyId_));
     }
-
-    WarpKinematic(node_->GetWorldPosition());
+    innerBodyId_ = M_MAX_UNSIGNED;
 }
 
 void KinematicCharacterController::RemoveKinematicFromWorld()
 {
-    if (IsAddedToWorld())
-    {
-        // When RemoveKinematicFromWorld executed from engine destruction the physicsWorld_ may be already gone.
-        if (physicsWorld_)
-        {
-            btDiscreteDynamicsWorld* phyicsWorld = physicsWorld_->GetWorld();
-            phyicsWorld->removeCollisionObject(pairCachingGhostObject_.get());
-            phyicsWorld->removeAction(kinematicController_.get());
-        }
-    }
+    DestroyInnerBody();
+    character_.reset();
 }
 
 bool KinematicCharacterController::IsAddedToWorld() const
 {
-    return kinematicController_ && pairCachingGhostObject_ && pairCachingGhostObject_->getWorldArrayIndex() >= 0;
+    return character_ != nullptr;
 }
 
 void KinematicCharacterController::SetCollisionLayer(unsigned layer)
 {
-    if (physicsWorld_)
-    {
-        if (layer != colLayer_)
-        {
-            colLayer_ = layer;
-            btDiscreteDynamicsWorld *phyicsWorld = physicsWorld_->GetWorld();
-            phyicsWorld->removeCollisionObject(pairCachingGhostObject_.get());
-            phyicsWorld->addCollisionObject(pairCachingGhostObject_.get(), static_cast<int>(colLayer_), static_cast<int>(colMask_));
-        }
-    }
+    SetCollisionLayerAndMask(layer, colMask_);
 }
 
 void KinematicCharacterController::SetCollisionMask(unsigned mask)
 {
-    if (physicsWorld_)
-    {
-        if (mask != colMask_)
-        {
-            colMask_ = mask;
-            btDiscreteDynamicsWorld *phyicsWorld = physicsWorld_->GetWorld();
-            phyicsWorld->removeCollisionObject(pairCachingGhostObject_.get());
-            phyicsWorld->addCollisionObject(pairCachingGhostObject_.get(), static_cast<int>(colLayer_), static_cast<int>(colMask_));
-        }
-    }
+    SetCollisionLayerAndMask(colLayer_, mask);
 }
 
 void KinematicCharacterController::SetCollisionLayerAndMask(unsigned layer, unsigned mask)
 {
-    if (physicsWorld_)
-    {
-        if (layer != colLayer_ || mask != colMask_)
-        {
-            colLayer_ = layer;
-            colMask_ = mask;
-            btDiscreteDynamicsWorld *phyicsWorld = physicsWorld_->GetWorld();
-            phyicsWorld->removeCollisionObject(pairCachingGhostObject_.get());
-            phyicsWorld->addCollisionObject(pairCachingGhostObject_.get(), static_cast<int>(colLayer_), static_cast<int>(colMask_));
-        }
-    }
+    if (layer == colLayer_ && mask == colMask_)
+        return;
+    colLayer_ = layer;
+    colMask_ = mask;
+    UpdateInnerBody();
 }
 
 void KinematicCharacterController::SetTrigger(bool enable)
 {
-    auto flags = pairCachingGhostObject_->getCollisionFlags();
-    if (enable)
-        flags |= btCollisionObject::CF_NO_CONTACT_RESPONSE;
-    else
-        flags &= ~btCollisionObject::CF_NO_CONTACT_RESPONSE;
-    pairCachingGhostObject_->setCollisionFlags(flags);
+    if (enable == trigger_)
+        return;
+    trigger_ = enable;
+    if (character_)
+        ApplySettings(true);
 }
 
 bool KinematicCharacterController::IsTrigger() const
 {
-    auto flags = pairCachingGhostObject_->getCollisionFlags();
-    return flags & btCollisionObject::CF_NO_CONTACT_RESPONSE;
+    return trigger_;
 }
 
 Vector3 KinematicCharacterController::GetRawPosition() const
 {
-    btTransform t = pairCachingGhostObject_->getWorldTransform();
-    return ToVector3(t.getOrigin()) - colShapeOffset_;
+    return character_ ? ToVector3(character_->GetPosition()) - colShapeOffset_ : nextPosition_;
 }
 
 void KinematicCharacterController::AdjustRawPosition(const Vector3& offset, float smoothConstant)
@@ -435,7 +545,8 @@ void KinematicCharacterController::AdjustRawPosition(const Vector3& offset, floa
     smoothingConstant_ = smoothConstant;
     positionOffset_ -= offset;
     WarpKinematic(GetRawPosition() + offset);
-    node_->SetWorldPosition(latestPosition_);
+    if (node_)
+        node_->SetWorldPosition(latestPosition_);
 }
 
 void KinematicCharacterController::WarpKinematic(const Vector3& position)
@@ -444,53 +555,60 @@ void KinematicCharacterController::WarpKinematic(const Vector3& position)
     previousPosition_ = position;
     nextPosition_ = position;
 
-    const btVector3 objectPosition = ToBtVector3(position + colShapeOffset_);
-    pairCachingGhostObject_->setWorldTransform(btTransform(btQuaternion::getIdentity(), objectPosition));
+    if (character_ && physicsWorld_)
+    {
+        character_->SetPosition(ToJoltVec3(position + colShapeOffset_));
+        if (innerBodyId_ != M_MAX_UNSIGNED)
+            physicsWorld_->GetWorld()->GetBodyInterface().SetPositionAndRotation(JPH::BodyID(innerBodyId_),
+                character_->GetPosition(), character_->GetRotation(), JPH::EActivation::DontActivate);
+    }
 }
 
 void KinematicCharacterController::SetLinearDamping(float linearDamping)
 {
-    if (linearDamping != linearDamping_)
-    {
-        linearDamping_ = linearDamping;
-        kinematicController_->setLinearDamping(linearDamping_);
-    }
+    linearDamping_ = Clamp(linearDamping, 0.0f, 1.0f);
 }
 
 void KinematicCharacterController::SetAngularDamping(float angularDamping)
 {
-    if (angularDamping != angularDamping_)
-    {
-        angularDamping_ = angularDamping;
-        kinematicController_->setAngularDamping(angularDamping_);
-    }
+    angularDamping_ = Clamp(angularDamping, 0.0f, 1.0f);
 }
 
-void KinematicCharacterController::SetGravity(const Vector3 &gravity)
+void KinematicCharacterController::SetGravity(const Vector3& gravity)
 {
-    if (gravity != gravity_)
-    {
-        gravity_ = gravity;
-        kinematicController_->setGravity(ToBtVector3(gravity_));
-    }
+    if (gravity == gravity_)
+        return;
+    gravity_ = gravity;
+    if (character_)
+        ApplySettings(false);
+}
+
+float KinematicCharacterController::GetHalfHeight() const
+{
+    return Max(height_ - diameter_, 0.0f) * 0.5f;
+}
+
+void KinematicCharacterController::ResetSize()
+{
+    ResetShape();
+    if (character_)
+        character_->SetSupportingVolume(JPH::Plane(JPH::Vec3::sAxisY(), GetHalfHeight()));
 }
 
 void KinematicCharacterController::SetHeight(float height)
 {
-    if (height != height_)
-    {
-        height_ = height;
-        ResetShape();
-    }
+    if (height == height_)
+        return;
+    height_ = height;
+    ResetSize();
 }
 
 void KinematicCharacterController::SetDiameter(float diameter)
 {
-    if (diameter != diameter_)
-    {
-        diameter_ = diameter;
-        ResetShape();
-    }
+    if (diameter == diameter_)
+        return;
+    diameter_ = diameter;
+    ResetSize();
 }
 
 void KinematicCharacterController::SetActivateTriggers(bool activateTriggers)
@@ -500,112 +618,105 @@ void KinematicCharacterController::SetActivateTriggers(bool activateTriggers)
 
 void KinematicCharacterController::SetOffset(const Vector3& offset)
 {
-    if (offset != colShapeOffset_)
-    {
-        auto diff = offset - colShapeOffset_;
-        colShapeOffset_ = offset;
-        if (pairCachingGhostObject_)
-        {
-            auto transform = pairCachingGhostObject_->getWorldTransform();
-            transform.setOrigin(transform.getOrigin() + ToBtVector3(diff));
-            pairCachingGhostObject_->setWorldTransform(transform);
-        }
-    }
+    if (offset == colShapeOffset_)
+        return;
+    const Vector3 position = GetRawPosition();
+    colShapeOffset_ = offset;
+    if (character_)
+        WarpKinematic(position);
 }
 
 void KinematicCharacterController::SetStepHeight(float stepHeight)
 {
-    if (stepHeight != stepHeight_)
-    {
-        stepHeight_ = stepHeight;
-        kinematicController_->setStepHeight(stepHeight_);
-    }
+    stepHeight_ = stepHeight;
 }
 
 void KinematicCharacterController::SetMaxJumpHeight(float maxJumpHeight)
 {
-    if (maxJumpHeight != maxJumpHeight_)
-    {
-        maxJumpHeight_ =  maxJumpHeight;
-        kinematicController_->setMaxJumpHeight(maxJumpHeight_);
-    }
+    // The original physics stores this value and does not use it
+    maxJumpHeight_ = maxJumpHeight;
 }
 
 void KinematicCharacterController::SetFallSpeed(float fallSpeed)
 {
-    if (fallSpeed != fallSpeed_)
-    {
-        fallSpeed_ = fallSpeed;
-        kinematicController_->setFallSpeed(fallSpeed_);
-    }
+    fallSpeed_ = fallSpeed;
 }
 
 void KinematicCharacterController::SetJumpSpeed(float jumpSpeed)
 {
-    if (jumpSpeed != jumpSpeed_)
-    {
-        jumpSpeed_ = jumpSpeed;
-        kinematicController_->setJumpSpeed(jumpSpeed_);
-    }
+    jumpSpeed_ = jumpSpeed;
+    currentJumpSpeed_ = jumpSpeed;
 }
 
 void KinematicCharacterController::SetMaxSlope(float maxSlope)
 {
-    if (maxSlope != maxSlope_)
-    {
-        maxSlope_ = maxSlope;
-        kinematicController_->setMaxSlope(M_DEGTORAD * maxSlope_);
-    }
+    maxSlope_ = maxSlope;
+    if (character_)
+        character_->SetMaxSlopeAngle(M_DEGTORAD * maxSlope_);
 }
 
 void KinematicCharacterController::SetWalkIncrement(const Vector3& walkDir)
 {
-    kinematicController_->setWalkDirection(ToBtVector3(walkDir));
+    walkIncrement_ = walkDir;
 }
 
 bool KinematicCharacterController::OnGround() const
 {
-    return kinematicController_->onGround();
+    return onGround_ && verticalVelocity_ == 0.0f;
 }
 
-void KinematicCharacterController::Jump(const Vector3 &jump)
+void KinematicCharacterController::Jump(const Vector3& jump)
 {
-    kinematicController_->jump(ToBtVector3(jump));
+    currentJumpSpeed_ = jump == Vector3::ZERO ? jumpSpeed_ : jump.Length();
+    verticalVelocity_ = currentJumpSpeed_;
+    jumpAxis_ = jump == Vector3::ZERO ? up_ : jump.Normalized();
 }
 
 bool KinematicCharacterController::CanJump() const
 {
-    return kinematicController_->canJump();
+    return OnGround();
 }
 
-void KinematicCharacterController::ApplyImpulse(const Vector3 &impulse)
+void KinematicCharacterController::ApplyImpulse(const Vector3& impulse)
 {
-	kinematicController_->applyImpulse(ToBtVector3(impulse));
+    Jump(impulse);
 }
 
-void KinematicCharacterController::SetAngularVelocity(const Vector3 &velocity)
+void KinematicCharacterController::SetAngularVelocity(const Vector3& velocity)
 {
-	kinematicController_->setAngularVelocity(ToBtVector3(velocity));
+    angularVelocity_ = velocity;
 }
 
 const Vector3 KinematicCharacterController::GetAngularVelocity() const
 {
-    return ToVector3(kinematicController_->getAngularVelocity());
+    return angularVelocity_;
 }
 
-void KinematicCharacterController::SetLinearVelocity(const Vector3 &velocity)
+void KinematicCharacterController::SetLinearVelocity(const Vector3& velocity)
 {
-	kinematicController_->setLinearVelocity(ToBtVector3(velocity));
+    // As in the original physics, the horizontal part is a walk increment and the vertical part is a speed
+    const float vertical = velocity.DotProduct(up_);
+    walkIncrement_ = velocity - up_ * vertical;
+    if (vertical != 0.0f || velocity == Vector3::ZERO)
+        verticalVelocity_ = vertical;
 }
 
 const Vector3 KinematicCharacterController::GetLinearVelocity() const
 {
-    return ToVector3(kinematicController_->getLinearVelocity());
+    return walkIncrement_ + up_ * verticalVelocity_;
 }
 
 void KinematicCharacterController::DrawDebugGeometry()
 {
-    kinematicController_->debugDraw(physicsWorld_);
+    Scene* scene = GetScene();
+    DrawDebugGeometry(scene ? scene->GetComponent<DebugRenderer>() : nullptr, true);
+}
+
+void KinematicCharacterController::DrawDebugGeometry(DebugRenderer* debug, bool depthTest)
+{
+    if (debug && character_)
+        DrawDebugShape(debug, shape_, ToVector3(character_->GetPosition()), ToQuaternion(character_->GetRotation()),
+            Color::GREEN, depthTest);
 }
 
 }

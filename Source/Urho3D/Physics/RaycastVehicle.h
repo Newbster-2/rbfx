@@ -5,8 +5,9 @@
 
 #pragma once
 
+#include "Urho3D/Urho3D.h"
+
 #include "Urho3D/Scene/LogicComponent.h"
-#include "Urho3D/Physics/PhysicsUtils.h"
 #include "Urho3D/Physics/RigidBody.h"
 #include "Urho3D/Physics/RaycastVehicleWheel.h"
 
@@ -139,7 +140,7 @@ private:
     bool activate_;
     /// Hull RigidBody.
     WeakPtr<RigidBody> hullBody_;
-    /// Opaque Bullet data hidden from public.
+    /// Opaque vehicle data hidden from public.
     RaycastVehicleData* vehicleData_;
     /// Coordinate system.
     IntVector3 coordinateSystem_;

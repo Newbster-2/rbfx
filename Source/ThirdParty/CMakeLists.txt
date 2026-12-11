@@ -209,7 +209,47 @@ if (URHO3D_WEBP)
 endif ()
 
 if (URHO3D_PHYSICS)
-    add_subdirectory (Bullet)
+    # Jolt, a library of its own (shared with the engine): games call it directly beside the physics module.
+    foreach (setting
+            JPH_BUILD_SHARED_LIBS=${BUILD_SHARED_LIBS}
+            USE_STATIC_MSVC_RUNTIME_LIBRARY=OFF
+            CMAKE_POSITION_INDEPENDENT_CODE=ON
+            DOUBLE_PRECISION=OFF
+            CPP_RTTI_ENABLED=ON
+            CPP_EXCEPTIONS_ENABLED=ON
+            OVERRIDE_CXX_FLAGS=OFF
+            INTERPROCEDURAL_OPTIMIZATION=OFF
+            ENABLE_ALL_WARNINGS=OFF
+            FLOATING_POINT_EXCEPTIONS_ENABLED=OFF
+            ENABLE_INSTALL=OFF
+            ENABLE_OBJECT_STREAM=OFF
+            DEBUG_RENDERER_IN_DEBUG_AND_RELEASE=ON
+            DEBUG_RENDERER_IN_DISTRIBUTION=ON
+            PROFILER_IN_DEBUG_AND_RELEASE=OFF
+            PROFILER_IN_DISTRIBUTION=OFF
+            USE_AVX=OFF
+            USE_AVX2=OFF
+            USE_AVX512=OFF
+            USE_LZCNT=OFF
+            USE_TZCNT=OFF
+            USE_F16C=OFF
+            USE_FMADD=OFF
+            JPH_USE_DX12=OFF
+            JPH_USE_VK=OFF
+            JPH_USE_MTL=OFF
+            JPH_USE_CPU_COMPUTE=OFF)
+        string (REPLACE "=" ";" setting ${setting})
+        list (GET setting 0 name)
+        list (GET setting 1 value)
+        set (${name} ${value} CACHE BOOL "Jolt setting of rbfx" FORCE)
+    endforeach ()
+    add_subdirectory (JoltPhysics/Build)
+    # Jolt's headers use SSE4.1/4.2 intrinsics (JPH_USE_SSE4_*): a GCC/Clang consumer must enable them too.
+    if (CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64")
+        target_compile_options (Jolt INTERFACE $<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang,GNU>:-msse4.2>)
+    endif ()
+    install (DIRECTORY JoltPhysics/Jolt DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} FILES_MATCHING PATTERN *.h PATTERN *.inl)
+    install_third_party_libs (Jolt)
     add_subdirectory (StanHull)
 endif ()
 

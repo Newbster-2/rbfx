@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "Urho3D/Urho3D.h"
+
 #include "Urho3D/Math/BoundingBox.h"
 #include "Urho3D/Math/Quaternion.h"
 #include "Urho3D/Physics/CollisionGeometryDataCache.h"
@@ -12,13 +14,10 @@
 
 #include <EASTL/shared_array.h>
 
-class btBvhTriangleMeshShape;
-class btCollisionShape;
-class btCompoundShape;
-class btGImpactMeshShape;
-class btTriangleMesh;
-
-struct btTriangleInfoMap;
+namespace JPH
+{
+class Shape;
+}
 
 namespace Urho3D
 {
@@ -29,7 +28,6 @@ class Model;
 class PhysicsWorld;
 class RigidBody;
 class Terrain;
-class TriangleMeshInterface;
 
 /// Triangle mesh geometry data.
 struct TriangleMeshData : public CollisionGeometryData
@@ -38,28 +36,14 @@ struct TriangleMeshData : public CollisionGeometryData
     TriangleMeshData(Model* model, unsigned lodLevel);
     /// Construct from a custom geometry.
     explicit TriangleMeshData(CustomGeometry* custom);
-    ~TriangleMeshData();
+    ~TriangleMeshData() override;
 
-    /// Bullet triangle mesh interface.
-    ea::unique_ptr<TriangleMeshInterface> meshInterface_;
-    /// Bullet triangle mesh collision shape.
-    ea::unique_ptr<btBvhTriangleMeshShape> shape_;
-    /// Bullet triangle info map.
-    ea::unique_ptr<btTriangleInfoMap> infoMap_;
+    /// Jolt mesh collision shape. It holds a reference. A later step creates it.
+    JPH::Shape* shape_{};
 };
 
-/// Triangle mesh geometry data.
-struct GImpactMeshData : public CollisionGeometryData
-{
-    /// Construct from a model.
-    GImpactMeshData(Model* model, unsigned lodLevel);
-    /// Construct from a custom geometry.
-    explicit GImpactMeshData(CustomGeometry* custom);
-    ~GImpactMeshData();
-
-    /// Bullet triangle mesh interface.
-    ea::unique_ptr<TriangleMeshInterface> meshInterface_;
-};
+/// GImpact mesh geometry data. Jolt uses the same mesh shape as for a triangle mesh.
+using GImpactMeshData = TriangleMeshData;
 
 /// Convex hull geometry data.
 struct ConvexData : public CollisionGeometryData
@@ -180,8 +164,8 @@ public:
     /// @property
     void SetLodLevel(unsigned lodLevel);
 
-    /// Return Bullet collision shape.
-    btCollisionShape* GetCollisionShape() const { return shape_.get(); }
+    /// Return Jolt collision shape. It includes the size and the node world scale, but not the offset.
+    JPH::Shape* GetCollisionShape() const { return shape_; }
 
     /// Return the shared geometry data.
     CollisionGeometryData* GetGeometryData() const { return geometry_; }
@@ -241,14 +225,16 @@ protected:
      * Called when instantiating a collision shape that is not one of ShapeType (default no-op).
      *
      * Useful for custom shape types that subclass CollisionShape and use a non-standard underlying
-     * btCollisionShape. UpdateDerivedShape can then be overridden to create the required
-     * btCollisionShape subclass.
+     * JPH::Shape. UpdateDerivedShape can then be overridden to create the required
+     * JPH::Shape subclass. The caller takes a reference to the returned shape.
      */
-    virtual btCollisionShape* UpdateDerivedShape(int shapeType, const Vector3& newWorldScale);
+    virtual JPH::Shape* UpdateDerivedShape(int shapeType, const Vector3& newWorldScale);
 
 private:
-    /// Find the parent rigid body component and return its compound collision shape.
-    btCompoundShape* GetParentCompoundShape();
+    /// Find the parent rigid body component and return its root collision shape.
+    const JPH::Shape* GetParentCompoundShape();
+    /// Replace the Jolt collision shape and manage the reference count.
+    void SetJoltShape(JPH::Shape* shape);
     /// Update the collision shape after attribute changes.
     void UpdateShape();
     /// Update cached geometry collision shape.
@@ -274,8 +260,8 @@ private:
     SharedPtr<Model> model_;
     /// Shared geometry data.
     SharedPtr<CollisionGeometryData> geometry_;
-    /// Bullet collision shape.
-    ea::unique_ptr<btCollisionShape> shape_;
+    /// Jolt collision shape. It holds a reference.
+    JPH::Shape* shape_{};
     /// Collision shape type.
     ShapeType shapeType_;
     /// Offset position.

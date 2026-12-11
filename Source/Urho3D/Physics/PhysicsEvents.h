@@ -34,6 +34,13 @@ URHO3D_EVENT(E_PHYSICSPRESTEP, PhysicsPreStep)
     URHO3D_PARAM(P_NETWORKFRAME, NetworkFrame);    // unsigned
 }
 
+/// The character controllers move. This is after all pre-step handlers, as the character action of the original physics.
+URHO3D_EVENT(E_PHYSICSCHARACTERSTEP, PhysicsCharacterStep)
+{
+    URHO3D_PARAM(P_WORLD, World);                  // PhysicsWorld pointer
+    URHO3D_PARAM(P_TIMESTEP, TimeStep);            // float
+}
+
 /// Physics world has been stepped.
 URHO3D_EVENT(E_PHYSICSPOSTSTEP, PhysicsPostStep)
 {

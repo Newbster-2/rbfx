@@ -3,8 +3,6 @@
 // This work is licensed under the terms of the MIT license.
 // For a copy, see <https://opensource.org/licenses/MIT> or the accompanying LICENSE file.
 
-#include "Urho3D/Precompiled.h"
-
 #include "Urho3D/Core/Context.h"
 #include "Urho3D/Core/Profiler.h"
 #include "Urho3D/Graphics/DebugRenderer.h"
@@ -15,11 +13,13 @@
 #include "Urho3D/Physics/RigidBody.h"
 #include "Urho3D/Scene/Scene.h"
 
-#include <Bullet/BulletDynamics/ConstraintSolver/btConeTwistConstraint.h>
-#include <Bullet/BulletDynamics/ConstraintSolver/btHingeConstraint.h>
-#include <Bullet/BulletDynamics/ConstraintSolver/btPoint2PointConstraint.h>
-#include <Bullet/BulletDynamics/ConstraintSolver/btSliderConstraint.h>
-#include <Bullet/BulletDynamics/Dynamics/btDiscreteDynamicsWorld.h>
+#include <Jolt/Physics/Body/Body.h>
+#include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SixDOFConstraint.h>
+#include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
+#include <Jolt/Physics/PhysicsSystem.h>
 
 namespace Urho3D
 {
@@ -30,6 +30,14 @@ static const char* typeNames[] =
     "Hinge",
     "Slider",
     "ConeTwist",
+    nullptr
+};
+
+static const char* motorModeNames[] =
+{
+    "Off",
+    "Velocity",
+    "Position",
     nullptr
 };
 
@@ -76,6 +84,13 @@ void Constraint::RegisterObject(Context* context)
     URHO3D_ACCESSOR_ATTRIBUTE("ERP Parameter", GetERP, SetERP, float, 0.0f, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("CFM Parameter", GetCFM, SetCFM, float, 0.0f, AM_DEFAULT);
     URHO3D_ATTRIBUTE_EX("Disable Collision", bool, disableCollision_, MarkConstraintDirty, false, AM_DEFAULT);
+    URHO3D_ENUM_ACCESSOR_ATTRIBUTE("Motor Mode", GetMotorMode, SetMotorMode, ConstraintMotorMode, motorModeNames,
+        CONSTRAINT_MOTOR_OFF, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Motor Target Velocity", GetMotorTargetVelocity, SetMotorTargetVelocity, float, 0.0f, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Motor Target Position", GetMotorTargetPosition, SetMotorTargetPosition, float, 0.0f, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Motor Max Force", GetMotorMaxForce, SetMotorMaxForce, float, M_LARGE_VALUE, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Motor Spring Frequency", GetMotorSpringFrequency, SetMotorSpringFrequency, float, 2.0f, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Motor Spring Damping", GetMotorSpringDamping, SetMotorSpringDamping, float, 1.0f, AM_DEFAULT);
 }
 
 void Constraint::ApplyAttributes()
@@ -106,8 +121,11 @@ void Constraint::ApplyAttributes()
 
 void Constraint::OnSetEnabled()
 {
-    if (constraint_)
-        constraint_->setEnabled(IsEnabledEffective());
+    if (!constraint_)
+        return;
+
+    constraint_->SetEnabled(IsEnabledEffective());
+    ActivateBodies();
 }
 
 void Constraint::GetDependencyNodes(ea::vector<Node*>& dest)
@@ -118,13 +136,8 @@ void Constraint::GetDependencyNodes(ea::vector<Node*>& dest)
 
 void Constraint::DrawDebugGeometry(DebugRenderer* debug, bool depthTest)
 {
-    if (debug && physicsWorld_ && constraint_)
-    {
-        physicsWorld_->SetDebugRenderer(debug);
-        physicsWorld_->SetDebugDepthTest(depthTest);
-        physicsWorld_->GetWorld()->debugDrawConstraint(constraint_.get());
-        physicsWorld_->SetDebugRenderer(nullptr);
-    }
+    if (debug && constraint_)
+        DrawDebugConstraint(debug, constraint_, depthTest);
 }
 
 void Constraint::SetConstraintType(ConstraintType type)
@@ -233,22 +246,21 @@ void Constraint::SetOtherAxis(const Vector3& axis)
 
 void Constraint::SetWorldPosition(const Vector3& position)
 {
-    if (constraint_)
+    if (!created_ || !ownBody_ || !node_)
     {
-        btTransform ownBodyInverse = constraint_->getRigidBodyA().getWorldTransform().inverse();
-        btTransform otherBodyInverse = constraint_->getRigidBodyB().getWorldTransform().inverse();
-        btVector3 worldPos = ToBtVector3(position);
-        position_ = (ToVector3(ownBodyInverse * worldPos) + ownBody_->GetCenterOfMass()) / cachedWorldScale_;
-        otherPosition_ = ToVector3(otherBodyInverse * worldPos);
-        if (otherBody_)
-        {
-            otherPosition_ += otherBody_->GetCenterOfMass();
-            otherPosition_ /= otherBody_->GetNode()->GetWorldScale();
-        }
-        ApplyFrames();
+        URHO3D_LOGWARNING("Constraint not created, world position could not be stored");
+        return;
+    }
+
+    position_ = ownBody_->GetRotation().Inverse() * (position - ownBody_->GetPosition()) / cachedWorldScale_;
+    if (otherBody_ && otherBody_->GetNode())
+    {
+        otherPosition_ = otherBody_->GetRotation().Inverse() * (position - otherBody_->GetPosition())
+            / otherBody_->GetNode()->GetWorldScale();
     }
     else
-        URHO3D_LOGWARNING("Constraint not created, world position could not be stored");
+        otherPosition_ = position;
+    ApplyFrames();
 }
 
 void Constraint::SetHighLimit(const Vector2& limit)
@@ -256,7 +268,7 @@ void Constraint::SetHighLimit(const Vector2& limit)
     if (limit != highLimit_)
     {
         highLimit_ = limit;
-        ApplyLimits();
+        ApplyFrames();
     }
 }
 
@@ -265,7 +277,7 @@ void Constraint::SetLowLimit(const Vector2& limit)
     if (limit != lowLimit_)
     {
         lowLimit_ = limit;
-        ApplyLimits();
+        ApplyFrames();
     }
 }
 
@@ -276,7 +288,7 @@ void Constraint::SetERP(float erp)
     if (erp != erp_)
     {
         erp_ = erp;
-        ApplyLimits();
+        ApplyFrames();
     }
 }
 
@@ -287,7 +299,7 @@ void Constraint::SetCFM(float cfm)
     if (cfm != cfm_)
     {
         cfm_ = cfm;
-        ApplyLimits();
+        ApplyFrames();
     }
 }
 
@@ -300,84 +312,308 @@ void Constraint::SetDisableCollision(bool disable)
     }
 }
 
+void Constraint::SetMotorMode(ConstraintMotorMode mode)
+{
+    if (mode != motorMode_)
+    {
+        motorMode_ = mode;
+        ResetMotorImpulses();
+        ApplyMotor();
+    }
+}
+
+void Constraint::SetMotorTargetVelocity(float velocity)
+{
+    if (velocity != motorTargetVelocity_)
+    {
+        motorTargetVelocity_ = velocity;
+        ResetMotorImpulses();
+        ApplyMotor();
+    }
+}
+
+void Constraint::SetMotorTargetPosition(float position)
+{
+    if (position != motorTargetPosition_)
+    {
+        motorTargetPosition_ = position;
+        ApplyMotor();
+    }
+}
+
+void Constraint::SetMotorMaxForce(float force)
+{
+    force = Max(force, 0.0f);
+
+    if (force != motorMaxForce_)
+    {
+        motorMaxForce_ = force;
+        ApplyMotor();
+    }
+}
+
+void Constraint::SetMotorSpringFrequency(float frequency)
+{
+    frequency = Max(frequency, 0.0f);
+
+    if (frequency != motorSpringFrequency_)
+    {
+        motorSpringFrequency_ = frequency;
+        ApplyMotor();
+    }
+}
+
+void Constraint::SetMotorSpringDamping(float damping)
+{
+    damping = Max(damping, 0.0f);
+
+    if (damping != motorSpringDamping_)
+    {
+        motorSpringDamping_ = damping;
+        ApplyMotor();
+    }
+}
+
+void Constraint::ResetMotorImpulses()
+{
+    // A motor that pushes into a limit collects large opposite impulses. Warm starting then holds the body at the limit.
+    if (constraint_)
+        constraint_->ResetWarmStart();
+}
+
+void Constraint::ApplyMotor()
+{
+    if (!constraint_)
+        return;
+
+    // Use the type of the Jolt constraint: the type attribute can change before the rebuild
+    const JPH::EMotorState state = motorMode_ == CONSTRAINT_MOTOR_VELOCITY ? JPH::EMotorState::Velocity
+        : motorMode_ == CONSTRAINT_MOTOR_POSITION ? JPH::EMotorState::Position
+        : JPH::EMotorState::Off;
+    const auto setup = [this](JPH::MotorSettings& motor)
+    {
+        motor.mSpringSettings.mFrequency = motorSpringFrequency_;
+        motor.mSpringSettings.mDamping = motorSpringDamping_;
+        motor.SetForceLimit(motorMaxForce_);
+        motor.SetTorqueLimit(motorMaxForce_);
+    };
+
+    if (constraint_->GetSubType() == JPH::EConstraintSubType::Hinge)
+    {
+        auto* hinge = static_cast<JPH::HingeConstraint*>(constraint_);
+        setup(hinge->GetMotorSettings());
+        hinge->SetMotorState(state);
+        hinge->SetTargetAngularVelocity(motorTargetVelocity_ * M_DEGTORAD);
+        // The Jolt zero angle is in the middle of the limits
+        const float center = lowLimit_.x_ <= highLimit_.x_ ? (lowLimit_.x_ + highLimit_.x_) * 0.5f : 0.0f;
+        hinge->SetTargetAngle(std::remainder((motorTargetPosition_ - center) * M_DEGTORAD, 2.0f * JPH::JPH_PI));
+    }
+    else if (constraint_->GetSubType() == JPH::EConstraintSubType::SixDOF)
+    {
+        constexpr auto axis = JPH::SixDOFConstraintSettings::EAxis::TranslationX;
+        auto* slider = static_cast<JPH::SixDOFConstraint*>(constraint_);
+        setup(slider->GetMotorSettings(axis));
+        slider->SetMotorState(axis, state);
+        slider->SetTargetVelocityCS(JPH::Vec3(motorTargetVelocity_, 0.0f, 0.0f));
+        slider->SetTargetPositionCS(JPH::Vec3(motorTargetPosition_, 0.0f, 0.0f));
+    }
+
+    ActivateBodies();
+}
+
 Vector3 Constraint::GetWorldPosition() const
 {
-    if (constraint_)
-    {
-        btTransform ownBody = constraint_->getRigidBodyA().getWorldTransform();
-        return ToVector3(ownBody * ToBtVector3(position_ * cachedWorldScale_ - ownBody_->GetCenterOfMass()));
-    }
-    else
+    if (!created_ || !ownBody_)
         return Vector3::ZERO;
+
+    return ownBody_->GetPosition() + ownBody_->GetRotation() * (position_ * cachedWorldScale_);
 }
 
 void Constraint::ReleaseConstraint()
 {
-    if (constraint_)
+    ReleaseJoint();
+    created_ = false;
+
+    if (ownBody_)
+        ownBody_->RemoveConstraint(this);
+    if (otherBody_)
+        otherBody_->RemoveConstraint(this);
+}
+
+void Constraint::ReleaseJoint()
+{
+    if (!constraint_)
+        return;
+
+    // An expired world has released all constraints in its destructor
+    if (physicsWorld_)
     {
-        if (ownBody_)
-            ownBody_->RemoveConstraint(this);
-        if (otherBody_)
-            otherBody_->RemoveConstraint(this);
+        physicsWorld_->GetWorld()->RemoveConstraint(constraint_);
+        if (disabledPair_)
+        {
+            physicsWorld_->SetBodyPairDisabled(disabledPair_, false);
+            InvalidateContacts();
+        }
+    }
 
-        if (physicsWorld_)
-            physicsWorld_->GetWorld()->removeConstraint(constraint_.get());
+    constraint_ = nullptr;
+    disabledPair_ = 0;
+    ActivateBodies();
+}
 
-        constraint_.reset();
+void Constraint::ActivateBodies()
+{
+    if (ownBody_)
+        ownBody_->Activate();
+    if (otherBody_)
+        otherBody_->Activate();
+}
+
+void Constraint::InvalidateContacts()
+{
+    // Jolt reuses cached contacts and does not validate them again
+    JPH::BodyInterface& bodyInterface = physicsWorld_->GetWorld()->GetBodyInterface();
+    for (RigidBody* body : {ownBody_.Get(), otherBody_.Get()})
+    {
+        if (body && body->IsInWorld())
+            bodyInterface.InvalidateContactCache(body->GetBody()->GetID());
     }
 }
 
 void Constraint::ApplyFrames()
 {
-    if (!constraint_ || !node_ || (otherBody_ && !otherBody_->GetNode()))
+    // Jolt constraints are cheap and keep no state in local space, so every change builds a new one
+    ReleaseJoint();
+
+    if (!created_ || !node_ || !physicsWorld_ || !ownBody_ || !ownBody_->IsInWorld())
+        return;
+    if (otherBody_ && (otherBody_ == ownBody_ || !otherBody_->IsInWorld() || !otherBody_->GetNode()))
         return;
 
     cachedWorldScale_ = node_->GetWorldScale();
 
-    Vector3 ownBodyScaledPosition = position_ * cachedWorldScale_ - ownBody_->GetCenterOfMass();
-    Vector3 otherBodyScaledPosition =
-        otherBody_ ? otherPosition_ * otherBody_->GetNode()->GetWorldScale() - otherBody_->GetCenterOfMass() : otherPosition_;
+    // Body 1 is the other body and body 2 is the own body. Jolt then measures the own body relative to the other one.
+    JPH::Body& body1 = otherBody_ ? *otherBody_->GetBody() : JPH::Body::sFixedToWorld;
+    JPH::Body& body2 = *ownBody_->GetBody();
 
-    switch (constraint_->getConstraintType())
+    const JPH::Vec3 position1 = ToJoltVec3(otherBody_
+        ? otherPosition_ * otherBody_->GetNode()->GetWorldScale() - otherBody_->GetCenterOfMass()
+        : otherPosition_);
+    const JPH::Vec3 position2 = ToJoltVec3(position_ * cachedWorldScale_ - ownBody_->GetCenterOfMass());
+    const auto axis1 = [this](const Vector3& axis) { return ToJoltVec3(otherRotation_.Normalized() * axis); };
+    const auto axis2 = [this](const Vector3& axis) { return ToJoltVec3(rotation_.Normalized() * axis); };
+
+    // CFM > 0 makes the hinge and slider limits soft, as the original ERP and CFM do. ERP 0 is the original default.
+    // shortcut: ERP without CFM, point, cone twist and the slider rotation limit stay stored only.
+    // Use motor or swing twist springs if a game needs them.
+    JPH::SpringSettings limitSpring;
+    if (cfm_ > 0.0f)
     {
-    case POINT2POINT_CONSTRAINT_TYPE:
+        const float step = 1.0f / physicsWorld_->GetFps();
+        const float erp = erp_ > 0.0f ? Min(erp_, 1.0f) : 0.2f;
+        limitSpring = JPH::SpringSettings(JPH::ESpringMode::StiffnessAndDamping, erp / (cfm_ * step), (1.0f - erp) / cfm_);
+    }
+
+    switch (constraintType_)
+    {
+    case CONSTRAINT_POINT:
         {
-            auto* pointConstraint = static_cast<btPoint2PointConstraint*>(constraint_.get());
-            pointConstraint->setPivotA(ToBtVector3(ownBodyScaledPosition));
-            pointConstraint->setPivotB(ToBtVector3(otherBodyScaledPosition));
+            JPH::PointConstraintSettings settings;
+            settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+            settings.mPoint1 = JPH::RVec3(position1);
+            settings.mPoint2 = JPH::RVec3(position2);
+            constraint_ = settings.Create(body1, body2);
         }
         break;
 
-    case HINGE_CONSTRAINT_TYPE:
+    case CONSTRAINT_HINGE:
         {
-            auto* hingeConstraint = static_cast<btHingeConstraint*>(constraint_.get());
-            btTransform ownFrame(ToBtQuaternion(rotation_), ToBtVector3(ownBodyScaledPosition));
-            btTransform otherFrame(ToBtQuaternion(otherRotation_), ToBtVector3(otherBodyScaledPosition));
-            hingeConstraint->setFrames(ownFrame, otherFrame);
+            // Jolt limits must contain 0. Turn the zero angle to the middle of the range. Low > high means no limit.
+            const bool limited = lowLimit_.x_ <= highLimit_.x_;
+            const float center = limited ? (lowLimit_.x_ + highLimit_.x_) * 0.5f : 0.0f;
+            const float half = limited ? Min((highLimit_.x_ - lowLimit_.x_) * 0.5f * M_DEGTORAD, JPH::JPH_PI) : JPH::JPH_PI;
+
+            JPH::HingeConstraintSettings settings;
+            settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+            settings.mPoint1 = JPH::RVec3(position1);
+            settings.mPoint2 = JPH::RVec3(position2);
+            settings.mHingeAxis1 = axis1(Vector3::FORWARD);
+            settings.mNormalAxis1 = axis1(Quaternion(center, Vector3::FORWARD) * Vector3::RIGHT);
+            settings.mHingeAxis2 = axis2(Vector3::FORWARD);
+            settings.mNormalAxis2 = axis2(Vector3::RIGHT);
+            settings.mLimitsMin = -half;
+            settings.mLimitsMax = half;
+            settings.mLimitsSpringSettings = limitSpring;
+            constraint_ = settings.Create(body1, body2);
         }
         break;
 
-    case SLIDER_CONSTRAINT_TYPE:
+    case CONSTRAINT_SLIDER:
         {
-            auto* sliderConstraint = static_cast<btSliderConstraint*>(constraint_.get());
-            btTransform ownFrame(ToBtQuaternion(rotation_), ToBtVector3(ownBodyScaledPosition));
-            btTransform otherFrame(ToBtQuaternion(otherRotation_), ToBtVector3(otherBodyScaledPosition));
-            sliderConstraint->setFrames(ownFrame, otherFrame);
+            using EAxis = JPH::SixDOFConstraintSettings::EAxis;
+
+            JPH::SixDOFConstraintSettings settings;
+            settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+            settings.mPosition1 = JPH::RVec3(position1);
+            settings.mPosition2 = JPH::RVec3(position2);
+            settings.mAxisX1 = axis1(Vector3::RIGHT);
+            settings.mAxisY1 = axis1(Vector3::UP);
+            settings.mAxisX2 = axis2(Vector3::RIGHT);
+            settings.mAxisY2 = axis2(Vector3::UP);
+            for (EAxis axis : {EAxis::TranslationY, EAxis::TranslationZ, EAxis::RotationY, EAxis::RotationZ})
+                settings.MakeFixedAxis(axis);
+
+            // Low > high means a free axis. Jolt locks equal limits at 0, so a locked non-zero value gets a small range.
+            const auto limit = [&settings](EAxis axis, float low, float high)
+            {
+                if (low <= high)
+                    settings.SetLimitedAxis(axis, low, low == high && low != 0.0f ? high + 1e-4f : high);
+            };
+            limit(EAxis::TranslationX, lowLimit_.x_, highLimit_.x_);
+            settings.mLimitsSpringSettings[EAxis::TranslationX] = limitSpring;
+            // The original angle is the other body relative to the own body, so the sign changes
+            limit(EAxis::RotationX, -highLimit_.y_ * M_DEGTORAD, -lowLimit_.y_ * M_DEGTORAD);
+            constraint_ = settings.Create(body1, body2);
         }
         break;
 
-    case CONETWIST_CONSTRAINT_TYPE:
+    case CONSTRAINT_CONETWIST:
         {
-            auto* coneTwistConstraint = static_cast<btConeTwistConstraint*>(constraint_.get());
-            btTransform ownFrame(ToBtQuaternion(rotation_), ToBtVector3(ownBodyScaledPosition));
-            btTransform otherFrame(ToBtQuaternion(otherRotation_), ToBtVector3(otherBodyScaledPosition));
-            coneTwistConstraint->setFrames(ownFrame, otherFrame);
+            const float swing = Clamp(highLimit_.y_ * M_DEGTORAD, 0.0f, JPH::JPH_PI);
+            const float twist = Clamp(highLimit_.x_ * M_DEGTORAD, 0.0f, JPH::JPH_PI);
+
+            JPH::SwingTwistConstraintSettings settings;
+            settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+            settings.mPosition1 = JPH::RVec3(position1);
+            settings.mPosition2 = JPH::RVec3(position2);
+            settings.mTwistAxis1 = axis1(Vector3::RIGHT);
+            settings.mPlaneAxis1 = axis1(Vector3::UP);
+            settings.mTwistAxis2 = axis2(Vector3::RIGHT);
+            settings.mPlaneAxis2 = axis2(Vector3::UP);
+            settings.mNormalHalfConeAngle = swing;
+            settings.mPlaneHalfConeAngle = swing;
+            settings.mTwistMinAngle = -twist;
+            settings.mTwistMaxAngle = twist;
+            constraint_ = settings.Create(body1, body2);
         }
         break;
 
     default:
         break;
     }
+
+    if (!constraint_)
+        return;
+
+    constraint_->SetEnabled(IsEnabledEffective());
+    physicsWorld_->GetWorld()->AddConstraint(constraint_);
+    if (disableCollision_ && otherBody_)
+    {
+        disabledPair_ = MakeBodyPairKey(body1.GetID(), body2.GetID());
+        physicsWorld_->SetBodyPairDisabled(disabledPair_, true);
+        InvalidateContacts();
+    }
+    ApplyMotor();
 }
 
 void Constraint::OnNodeSet(Node* previousNode, Node* currentNode)
@@ -419,7 +655,14 @@ void Constraint::OnMarkedDirty(Node* node)
 {
     /// \todo This does not catch the connected body node's scale changing
     if (HasWorldScaleChanged(cachedWorldScale_, node->GetWorldScale()))
-        ApplyFrames();
+    {
+        // Physics operations are not safe from worker threads
+        Scene* scene = GetScene();
+        if (scene && scene->IsThreadedUpdate())
+            scene->DelayedMarkedDirty(this);
+        else
+            ApplyFrames();
+    }
 }
 
 void Constraint::CreateConstraint()
@@ -431,130 +674,32 @@ void Constraint::CreateConstraint()
     ReleaseConstraint();
 
     ownBody_ = GetComponent<RigidBody>();
-    btRigidBody* ownBody = ownBody_ ? ownBody_->GetBody() : nullptr;
-    btRigidBody* otherBody = otherBody_ ? otherBody_->GetBody() : nullptr;
 
     // If no physics world available now mark for retry later
-    if (!physicsWorld_ || !ownBody)
+    if (!physicsWorld_ || !ownBody_ || !ownBody_->GetBody())
     {
         retryCreation_ = true;
         return;
     }
 
-    if (!otherBody)
-        otherBody = &btTypedConstraint::getFixedBody();
+    ownBody_->AddConstraint(this);
+    if (otherBody_)
+        otherBody_->AddConstraint(this);
+    created_ = true;
 
-    Vector3 ownBodyScaledPosition = position_ * cachedWorldScale_ - ownBody_->GetCenterOfMass();
-    Vector3 otherBodyScaledPosition = otherBody_ ? otherPosition_ * otherBody_->GetNode()->GetWorldScale() -
-                                                   otherBody_->GetCenterOfMass() : otherPosition_;
-
-    switch (constraintType_)
-    {
-    case CONSTRAINT_POINT:
-        {
-            constraint_ = ea::make_unique<btPoint2PointConstraint>(*ownBody, *otherBody, ToBtVector3(ownBodyScaledPosition),
-                ToBtVector3(otherBodyScaledPosition));
-        }
-        break;
-
-    case CONSTRAINT_HINGE:
-        {
-            btTransform ownFrame(ToBtQuaternion(rotation_), ToBtVector3(ownBodyScaledPosition));
-            btTransform otherFrame(ToBtQuaternion(otherRotation_), ToBtVector3(otherBodyScaledPosition));
-            constraint_ = ea::make_unique<btHingeConstraint>(*ownBody, *otherBody, ownFrame, otherFrame);
-        }
-        break;
-
-    case CONSTRAINT_SLIDER:
-        {
-            btTransform ownFrame(ToBtQuaternion(rotation_), ToBtVector3(ownBodyScaledPosition));
-            btTransform otherFrame(ToBtQuaternion(otherRotation_), ToBtVector3(otherBodyScaledPosition));
-            constraint_ = ea::make_unique<btSliderConstraint>(*ownBody, *otherBody, ownFrame, otherFrame, false);
-        }
-        break;
-
-    case CONSTRAINT_CONETWIST:
-        {
-            btTransform ownFrame(ToBtQuaternion(rotation_), ToBtVector3(ownBodyScaledPosition));
-            btTransform otherFrame(ToBtQuaternion(otherRotation_), ToBtVector3(otherBodyScaledPosition));
-            constraint_ = ea::make_unique<btConeTwistConstraint>(*ownBody, *otherBody, ownFrame, otherFrame);
-        }
-        break;
-
-    default:
-        break;
-    }
-
-    if (constraint_)
-    {
-        constraint_->setUserConstraintPtr(this);
-        constraint_->setEnabled(IsEnabledEffective());
-        ownBody_->AddConstraint(this);
-        if (otherBody_)
-            otherBody_->AddConstraint(this);
-
-        ApplyLimits();
-
-        physicsWorld_->GetWorld()->addConstraint(constraint_.get(), disableCollision_);
-    }
-
-    recreateConstraint_ = false;
+    // Keep the flag when the other body is not loaded yet, ApplyAttributes() then resolves it
+    recreateConstraint_ = otherBodyNodeID_ && !otherBody_;
     framesDirty_ = false;
     retryCreation_ = false;
-}
 
-void Constraint::ApplyLimits()
-{
-    if (!constraint_)
-        return;
-
-    switch (constraint_->getConstraintType())
-    {
-    case HINGE_CONSTRAINT_TYPE:
-        {
-            auto* hingeConstraint = static_cast<btHingeConstraint*>(constraint_.get());
-            hingeConstraint->setLimit(lowLimit_.x_ * M_DEGTORAD, highLimit_.x_ * M_DEGTORAD);
-        }
-        break;
-
-    case SLIDER_CONSTRAINT_TYPE:
-        {
-            auto* sliderConstraint = static_cast<btSliderConstraint*>(constraint_.get());
-            sliderConstraint->setUpperLinLimit(highLimit_.x_);
-            sliderConstraint->setUpperAngLimit(highLimit_.y_ * M_DEGTORAD);
-            sliderConstraint->setLowerLinLimit(lowLimit_.x_);
-            sliderConstraint->setLowerAngLimit(lowLimit_.y_ * M_DEGTORAD);
-        }
-        break;
-
-    case CONETWIST_CONSTRAINT_TYPE:
-        {
-            auto* coneTwistConstraint = static_cast<btConeTwistConstraint*>(constraint_.get());
-            coneTwistConstraint->setLimit(highLimit_.y_ * M_DEGTORAD, highLimit_.y_ * M_DEGTORAD, highLimit_.x_ * M_DEGTORAD);
-        }
-        break;
-
-    default:
-        break;
-    }
-
-    if (erp_ != 0.0f)
-        constraint_->setParam(BT_CONSTRAINT_STOP_ERP, erp_);
-    if (cfm_ != 0.0f)
-        constraint_->setParam(BT_CONSTRAINT_STOP_CFM, cfm_);
+    ApplyFrames();
 }
 
 void Constraint::AdjustOtherBodyPosition()
 {
     // Convenience for editing static constraints: if not connected to another body, adjust world position to match local
-    // (when deserializing, the proper other body position will be read after own position, so this calculation is safely
-    // overridden and does not accumulate constraint error
-    if (constraint_ && !otherBody_)
-    {
-        btTransform ownBody = constraint_->getRigidBodyA().getWorldTransform();
-        btVector3 worldPos = ownBody * ToBtVector3(position_ * cachedWorldScale_ - ownBody_->GetCenterOfMass());
-        otherPosition_ = ToVector3(worldPos);
-    }
+    if (ownBody_ && !otherBody_ && node_)
+        otherPosition_ = ownBody_->GetPosition() + ownBody_->GetRotation() * (position_ * cachedWorldScale_);
 
     MarkFramesDirty();
 }

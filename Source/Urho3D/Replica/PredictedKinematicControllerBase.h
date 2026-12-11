@@ -5,7 +5,7 @@
 #pragma once
 
 // The builtin physics has its own controller. This base is only for a physics plugin.
-#if defined(URHO3D_NETWORK) && !defined(URHO3D_PHYSICS)
+#if defined(URHO3D_NETWORK)
 
 #include "Urho3D/Replica/BaseFeedbackBehavior.h"
 

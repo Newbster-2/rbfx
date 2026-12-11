@@ -156,8 +156,8 @@ void TriggerAnimator::UpdateSubscriptions()
         }
         else
         {
-            UnsubscribeFromEvent(E_PHYSICSCOLLISIONSTART);
-            UnsubscribeFromEvent(E_PHYSICSCOLLISIONEND);
+            UnsubscribeFromEvent(E_NODECOLLISIONSTART);
+            UnsubscribeFromEvent(E_NODECOLLISIONEND);
         }
     }
 }

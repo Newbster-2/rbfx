@@ -2,8 +2,6 @@
 // This work is licensed under the terms of the MIT license.
 // For a copy, see <https://opensource.org/licenses/MIT> or the accompanying LICENSE file.
 
-#include "Urho3D/Precompiled.h"
-
 #include "Urho3D/Physics/RaycastVehicleWheel.h"
 
 #include "Urho3D/Core/Context.h"
@@ -73,7 +71,6 @@ void RaycastVehicleWheel::RegisterObject(Context* context)
         "Contact Position", GetContactPosition, SetContactPosition, Vector3, Vector3::ZERO, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Contact Normal", GetContactNormal, SetContactNormal, Vector3, Vector3::ZERO, AM_DEFAULT);
 }
-
 
 void RaycastVehicleWheel::DrawDebugGeometry(DebugRenderer* debug, bool depthTest)
 {

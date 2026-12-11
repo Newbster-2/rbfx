@@ -5,10 +5,15 @@
 
 #pragma once
 
+#include "Urho3D/Urho3D.h"
+
 #include "Urho3D/Math/Vector3.h"
 #include "Urho3D/Scene/Component.h"
 
-class btTypedConstraint;
+namespace JPH
+{
+class Constraint;
+}
 
 namespace Urho3D
 {
@@ -20,6 +25,14 @@ enum ConstraintType
     CONSTRAINT_HINGE,
     CONSTRAINT_SLIDER,
     CONSTRAINT_CONETWIST
+};
+
+/// Constraint motor modes. Only hinge and slider constraints have a motor.
+enum ConstraintMotorMode
+{
+    CONSTRAINT_MOTOR_OFF = 0,
+    CONSTRAINT_MOTOR_VELOCITY,
+    CONSTRAINT_MOTOR_POSITION
 };
 
 class PhysicsWorld;
@@ -92,12 +105,30 @@ public:
     /// Set whether to disable collisions between connected bodies.
     /// @property
     void SetDisableCollision(bool disable);
+    /// Set motor mode.
+    /// @property
+    void SetMotorMode(ConstraintMotorMode mode);
+    /// Set velocity of the velocity motor: degrees per second (hinge) or units per second (slider).
+    /// @property
+    void SetMotorTargetVelocity(float velocity);
+    /// Set target of the position motor: angle in degrees (hinge) or length (slider). The limits still apply.
+    /// @property
+    void SetMotorTargetPosition(float position);
+    /// Set maximum motor torque (hinge) or force (slider).
+    /// @property
+    void SetMotorMaxForce(float force);
+    /// Set frequency in Hz of the position motor spring.
+    /// @property
+    void SetMotorSpringFrequency(float frequency);
+    /// Set damping ratio of the position motor spring.
+    /// @property
+    void SetMotorSpringDamping(float damping);
 
     /// Return physics world.
     PhysicsWorld* GetPhysicsWorld() const { return physicsWorld_; }
 
-    /// Return Bullet constraint.
-    btTypedConstraint* GetConstraint() const { return constraint_.get(); }
+    /// Return Jolt constraint.
+    JPH::Constraint* GetConstraint() const { return constraint_; }
 
     /// Return constraint type.
     /// @property
@@ -151,6 +182,30 @@ public:
     /// @property
     bool GetDisableCollision() const { return disableCollision_; }
 
+    /// Return motor mode.
+    /// @property
+    ConstraintMotorMode GetMotorMode() const { return motorMode_; }
+
+    /// Return velocity of the velocity motor.
+    /// @property
+    float GetMotorTargetVelocity() const { return motorTargetVelocity_; }
+
+    /// Return target of the position motor.
+    /// @property
+    float GetMotorTargetPosition() const { return motorTargetPosition_; }
+
+    /// Return maximum motor torque or force.
+    /// @property
+    float GetMotorMaxForce() const { return motorMaxForce_; }
+
+    /// Return frequency of the position motor spring.
+    /// @property
+    float GetMotorSpringFrequency() const { return motorSpringFrequency_; }
+
+    /// Return damping ratio of the position motor spring.
+    /// @property
+    float GetMotorSpringDamping() const { return motorSpringDamping_; }
+
     /// Release the constraint.
     void ReleaseConstraint();
     /// Apply constraint frames.
@@ -167,8 +222,13 @@ protected:
 private:
     /// Create the constraint.
     void CreateConstraint();
-    /// Apply high and low constraint limits.
-    void ApplyLimits();
+    void ReleaseJoint();
+    void ActivateBodies();
+    void InvalidateContacts();
+    /// Forget the solver impulses of the previous motor command.
+    void ResetMotorImpulses();
+    /// Apply the motor settings to the Jolt constraint and wake the bodies.
+    void ApplyMotor();
     /// Adjust other body position.
     void AdjustOtherBodyPosition();
     /// Mark constraint dirty.
@@ -182,8 +242,8 @@ private:
     WeakPtr<RigidBody> ownBody_;
     /// Other rigid body.
     WeakPtr<RigidBody> otherBody_;
-    /// Bullet constraint.
-    ea::unique_ptr<btTypedConstraint> constraint_;
+    /// Jolt constraint. A later step creates it.
+    JPH::Constraint* constraint_{};
     /// Constraint type.
     ConstraintType constraintType_;
     /// Constraint position.
@@ -208,12 +268,28 @@ private:
     unsigned otherBodyNodeID_;
     /// Disable collision between connected bodies flag.
     bool disableCollision_;
+    /// Motor mode.
+    ConstraintMotorMode motorMode_{CONSTRAINT_MOTOR_OFF};
+    /// Motor target velocity.
+    float motorTargetVelocity_{};
+    /// Motor target angle or length.
+    float motorTargetPosition_{};
+    /// Motor maximum torque or force. The default is practically unlimited.
+    float motorMaxForce_{M_LARGE_VALUE};
+    /// Motor spring frequency.
+    float motorSpringFrequency_{2.0f};
+    /// Motor spring damping ratio.
+    float motorSpringDamping_{1.0f};
     /// Recreate constraint flag.
     bool recreateConstraint_;
     /// Coordinate frames dirty flag.
     bool framesDirty_;
     /// Constraint creation retry flag if attributes initially set without scene.
     bool retryCreation_;
+    /// Whether the constraint is registered in its bodies. The Jolt constraint exists only while both are in the world.
+    bool created_{};
+    /// Body pair with disabled collision, or 0.
+    unsigned long long disabledPair_{};
 };
 
 }

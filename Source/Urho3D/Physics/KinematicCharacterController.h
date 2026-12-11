@@ -5,12 +5,16 @@
 
 #pragma once
 
+#include "Urho3D/Urho3D.h"
+
 #include "Urho3D/Scene/Component.h"
 #include "Urho3D/Physics/RigidBody.h"
 
-class btCapsuleShape;
-class btPairCachingGhostObject;
-class btKinematicCharacterController;
+namespace JPH
+{
+class CharacterVirtual;
+class Shape;
+}
 
 namespace Urho3D
 {
@@ -75,6 +79,13 @@ public:
     float GetHeight() const { return height_; }
     /// Set character diameter.
     void SetDiameter(float diameter);
+    /// Return the Jolt character, or null while the controller is not in the world.
+    /// The pointer is valid until the controller leaves the world (disable, removal from node or scene).
+    /// Then the wrapper destroys the object and creates a new one, so do not keep the pointer.
+    /// The wrapper sets the listener again on creation, SetTrigger, SetGravity and attribute changes:
+    /// the trigger listener for a trigger (the default), null otherwise. Set your listener again after these calls.
+    /// A listener of a trigger character replaces the wrapper listener, so dynamic bodies can push the character.
+    JPH::CharacterVirtual* GetCharacter() const { return character_.get(); }
     /// Return character diameter.
     float GetDiameter() const { return diameter_; }
     /// Set activate triggers flag.
@@ -125,10 +136,15 @@ public:
     const Vector3 GetLinearVelocity() const;
     /// Draw debug geometry.
     virtual void DrawDebugGeometry();
+    void DrawDebugGeometry(DebugRenderer* debug, bool depthTest) override;
 
 protected:
-    btCapsuleShape* GetOrCreateShape();
+    JPH::Shape* GetOrCreateShape();
     void ResetShape();
+    /// Apply a new height or diameter.
+    void ResetSize();
+    /// Return half of the length of the capsule cylinder.
+    float GetHalfHeight() const;
     void ReleaseKinematic();
     void ApplySettings(bool readdToWorld);
     void OnNodeSet(Node* previousNode, Node* currentNode) override;
@@ -141,6 +157,7 @@ protected:
     /// Instantly reset character position to new value.
     void WarpKinematic(const Vector3& position);
 
+    void HandlePhysicsCharacterStep(StringHash eventType, VariantMap& eventData);
     void HandlePhysicsPreUpdate(StringHash eventType, VariantMap& eventData);
     void HandlePhysicsPostStep(StringHash eventType, VariantMap& eventData);
     void HandlePhysicsPostUpdate(StringHash eventType, VariantMap& eventData);
@@ -165,10 +182,26 @@ protected:
     Vector3 gravity_{ Vector3(0.0f, -14.0f, 0.0f) };
 
     WeakPtr<PhysicsWorld> physicsWorld_;
-    /// Bullet collision shape.
-    ea::unique_ptr<btCapsuleShape> shape_;
-    ea::unique_ptr<btPairCachingGhostObject> pairCachingGhostObject_;
-    ea::unique_ptr<btKinematicCharacterController> kinematicController_;
+    /// Jolt collision shape. This component owns one reference.
+    JPH::Shape* shape_{};
+    ea::unique_ptr<JPH::CharacterVirtual> character_;
+    /// ID of the kinematic body that other bodies see. The invalid value means no body.
+    unsigned innerBodyId_{M_MAX_UNSIGNED};
+    bool trigger_{true};
+    bool onGround_{};
+    float verticalVelocity_{};
+    /// Jump speed of the last jump. It also limits the rise speed.
+    float currentJumpSpeed_{9.0f};
+    Vector3 up_{Vector3::UP};
+    /// Direction of the rise after a jump.
+    Vector3 jumpAxis_{Vector3::UP};
+    Vector3 walkIncrement_;
+    Vector3 angularVelocity_;
+
+    /// Create or destroy the inner body to match the current settings.
+    void UpdateInnerBody();
+    void DestroyInnerBody();
+
     ea::unordered_map<SharedPtr<RigidBody>, bool> activeTriggerContacts_;
     bool activeTriggerFlag_{};
 
