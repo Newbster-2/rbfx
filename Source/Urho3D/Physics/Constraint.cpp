@@ -8,6 +8,7 @@
 #include "Urho3D/Graphics/DebugRenderer.h"
 #include "Urho3D/IO/Log.h"
 #include "Urho3D/Physics/Constraint.h"
+#include "Urho3D/Physics/PhysicsEvents.h"
 #include "Urho3D/Physics/PhysicsUtils.h"
 #include "Urho3D/Physics/PhysicsWorld.h"
 #include "Urho3D/Physics/RigidBody.h"
@@ -15,6 +16,7 @@
 
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Constraints/DistanceConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/PointConstraint.h>
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
@@ -30,6 +32,7 @@ static const char* typeNames[] =
     "Hinge",
     "Slider",
     "ConeTwist",
+    "Distance",
     nullptr
 };
 
@@ -91,6 +94,10 @@ void Constraint::RegisterObject(Context* context)
     URHO3D_ACCESSOR_ATTRIBUTE("Motor Max Force", GetMotorMaxForce, SetMotorMaxForce, float, M_LARGE_VALUE, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Motor Spring Frequency", GetMotorSpringFrequency, SetMotorSpringFrequency, float, 2.0f, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Motor Spring Damping", GetMotorSpringDamping, SetMotorSpringDamping, float, 1.0f, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Limit Spring Frequency", GetLimitSpringFrequency, SetLimitSpringFrequency, float, 0.0f, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Limit Spring Damping", GetLimitSpringDamping, SetLimitSpringDamping, float, 1.0f, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Break Force", GetBreakForce, SetBreakForce, float, 0.0f, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Break Torque", GetBreakTorque, SetBreakTorque, float, 0.0f, AM_DEFAULT);
 }
 
 void Constraint::ApplyAttributes()
@@ -374,6 +381,106 @@ void Constraint::SetMotorSpringDamping(float damping)
     }
 }
 
+void Constraint::SetLimitSpringFrequency(float frequency)
+{
+    frequency = Max(frequency, 0.0f);
+
+    if (frequency != limitSpringFrequency_)
+    {
+        limitSpringFrequency_ = frequency;
+        ApplyFrames();
+    }
+}
+
+void Constraint::SetLimitSpringDamping(float damping)
+{
+    damping = Max(damping, 0.0f);
+
+    if (damping != limitSpringDamping_)
+    {
+        limitSpringDamping_ = damping;
+        ApplyFrames();
+    }
+}
+
+void Constraint::SetBreakForce(float force)
+{
+    breakForce_ = Max(force, 0.0f);
+}
+
+void Constraint::SetBreakTorque(float torque)
+{
+    breakTorque_ = Max(torque, 0.0f);
+}
+
+bool Constraint::IsOverBreakLimit(float timeStep) const
+{
+    if (!constraint_ || !constraint_->GetEnabled() || timeStep <= 0.0f || (breakForce_ <= 0.0f && breakTorque_ <= 0.0f))
+        return false;
+
+    // Jolt keeps the impulse each part applied in the last step. Motors are left out: driving is not holding.
+    float force = 0.0f;
+    float torque = 0.0f;
+    switch (constraint_->GetSubType())
+    {
+    case JPH::EConstraintSubType::Point:
+        force = static_cast<const JPH::PointConstraint*>(constraint_)->GetTotalLambdaPosition().Length();
+        break;
+
+    case JPH::EConstraintSubType::Hinge:
+        {
+            const auto* hinge = static_cast<const JPH::HingeConstraint*>(constraint_);
+            const JPH::Vector<2> rotation = hinge->GetTotalLambdaRotation();
+            force = hinge->GetTotalLambdaPosition().Length();
+            torque = JPH::Vec3(rotation[0], rotation[1], hinge->GetTotalLambdaRotationLimits()).Length();
+        }
+        break;
+
+    case JPH::EConstraintSubType::SixDOF:
+        {
+            const auto* slider = static_cast<const JPH::SixDOFConstraint*>(constraint_);
+            force = slider->GetTotalLambdaPosition().Length();
+            torque = slider->GetTotalLambdaRotation().Length();
+        }
+        break;
+
+    case JPH::EConstraintSubType::SwingTwist:
+        {
+            const auto* coneTwist = static_cast<const JPH::SwingTwistConstraint*>(constraint_);
+            force = coneTwist->GetTotalLambdaPosition().Length();
+            torque = JPH::Vec3(coneTwist->GetTotalLambdaTwist(), coneTwist->GetTotalLambdaSwingY(),
+                coneTwist->GetTotalLambdaSwingZ()).Length();
+        }
+        break;
+
+    case JPH::EConstraintSubType::Distance:
+        force = Abs(static_cast<const JPH::DistanceConstraint*>(constraint_)->GetTotalLambdaPosition());
+        break;
+
+    default:
+        break;
+    }
+
+    return (breakForce_ > 0.0f && force > breakForce_ * timeStep) || (breakTorque_ > 0.0f && torque > breakTorque_ * timeStep);
+}
+
+void Constraint::Break()
+{
+    // Keep the node alive while handlers run: one may remove it
+    WeakPtr<Node> node(node_);
+    SetEnabled(false);
+    if (!node)
+        return;
+
+    using namespace ConstraintBroken;
+
+    VariantMap& eventData = GetEventDataMap();
+    eventData[P_CONSTRAINT] = this;
+    eventData[P_NODE] = node.Get();
+    eventData[P_OTHERNODE] = otherBody_ ? otherBody_->GetNode() : nullptr;
+    node->SendEvent(E_CONSTRAINTBROKEN, eventData);
+}
+
 void Constraint::ResetMotorImpulses()
 {
     // A motor that pushes into a limit collects large opposite impulses. Warm starting then holds the body at the limit.
@@ -504,10 +611,13 @@ void Constraint::ApplyFrames()
     const auto axis2 = [this](const Vector3& axis) { return ToJoltVec3(rotation_.Normalized() * axis); };
 
     // CFM > 0 makes the hinge and slider limits soft, as the original ERP and CFM do. ERP 0 is the original default.
+    // A limit spring frequency replaces both.
     // shortcut: ERP without CFM, point, cone twist and the slider rotation limit stay stored only.
     // Use motor or swing twist springs if a game needs them.
     JPH::SpringSettings limitSpring;
-    if (cfm_ > 0.0f)
+    if (limitSpringFrequency_ > 0.0f)
+        limitSpring = JPH::SpringSettings(JPH::ESpringMode::FrequencyAndDamping, limitSpringFrequency_, limitSpringDamping_);
+    else if (cfm_ > 0.0f)
     {
         const float step = 1.0f / physicsWorld_->GetFps();
         const float erp = erp_ > 0.0f ? Min(erp_, 1.0f) : 0.2f;
@@ -595,6 +705,24 @@ void Constraint::ApplyFrames()
             settings.mTwistMinAngle = -twist;
             settings.mTwistMaxAngle = twist;
             constraint_ = settings.Create(body1, body2);
+        }
+        break;
+
+    case CONSTRAINT_DISTANCE:
+        {
+            // A high limit <= 0 keeps the distance at creation (a rod): Jolt measures it for negative limits.
+            const bool rod = highLimit_.x_ <= 0.0f;
+            JPH::DistanceConstraintSettings settings;
+            settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+            settings.mPoint1 = JPH::RVec3(position1);
+            settings.mPoint2 = JPH::RVec3(position2);
+            settings.mMinDistance = rod ? -1.0f : Clamp(lowLimit_.x_, 0.0f, highLimit_.x_);
+            settings.mMaxDistance = rod ? -1.0f : highLimit_.x_;
+            settings.mLimitsSpringSettings = limitSpring;
+            constraint_ = settings.Create(body1, body2);
+            // Jolt holds the low limit even at 0, which pins two points that start together: no low limit then.
+            if (!rod && lowLimit_.x_ <= 0.0f)
+                static_cast<JPH::DistanceConstraint*>(constraint_)->SetDistance(-1.0f, highLimit_.x_);
         }
         break;
 

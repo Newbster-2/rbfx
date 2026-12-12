@@ -112,4 +112,13 @@ URHO3D_EVENT(E_NODECOLLISIONEND, NodeCollisionEnd)
     URHO3D_PARAM(P_TRIGGER, Trigger);              // bool
 }
 
+/// A constraint broke: the last step held its bodies with more than its break force or torque. It is disabled now.
+/// Sent by the constraint's scene node.
+URHO3D_EVENT(E_CONSTRAINTBROKEN, ConstraintBroken)
+{
+    URHO3D_PARAM(P_CONSTRAINT, Constraint);        // Constraint pointer
+    URHO3D_PARAM(P_NODE, Node);                    // Node pointer
+    URHO3D_PARAM(P_OTHERNODE, OtherNode);          // Node pointer, null for the static world
+}
+
 }

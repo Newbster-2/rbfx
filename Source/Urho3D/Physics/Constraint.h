@@ -24,7 +24,9 @@ enum ConstraintType
     CONSTRAINT_POINT = 0,
     CONSTRAINT_HINGE,
     CONSTRAINT_SLIDER,
-    CONSTRAINT_CONETWIST
+    CONSTRAINT_CONETWIST,
+    /// Keeps two points between a minimum and a maximum distance (a rope, a rod or, with a limit spring, a spring).
+    CONSTRAINT_DISTANCE
 };
 
 /// Constraint motor modes. Only hinge and slider constraints have a motor.
@@ -123,6 +125,18 @@ public:
     /// Set damping ratio of the position motor spring.
     /// @property
     void SetMotorSpringDamping(float damping);
+    /// Set frequency in Hz of the limit spring of a hinge, slider or distance constraint. 0 makes the limits hard.
+    /// @property
+    void SetLimitSpringFrequency(float frequency);
+    /// Set damping ratio of the limit spring.
+    /// @property
+    void SetLimitSpringDamping(float damping);
+    /// Set the force that breaks the constraint, in newtons. 0 never breaks.
+    /// @property
+    void SetBreakForce(float force);
+    /// Set the torque that breaks the constraint, in newton meters. 0 never breaks.
+    /// @property
+    void SetBreakTorque(float torque);
 
     /// Return physics world.
     PhysicsWorld* GetPhysicsWorld() const { return physicsWorld_; }
@@ -206,6 +220,23 @@ public:
     /// @property
     float GetMotorSpringDamping() const { return motorSpringDamping_; }
 
+    /// Return frequency of the limit spring.
+    /// @property
+    float GetLimitSpringFrequency() const { return limitSpringFrequency_; }
+    /// Return damping ratio of the limit spring.
+    /// @property
+    float GetLimitSpringDamping() const { return limitSpringDamping_; }
+    /// Return the break force.
+    /// @property
+    float GetBreakForce() const { return breakForce_; }
+    /// Return the break torque.
+    /// @property
+    float GetBreakTorque() const { return breakTorque_; }
+    /// Return whether the last step held the bodies with more than the break force or torque. Called after each step.
+    bool IsOverBreakLimit(float timeStep) const;
+    /// Disable the constraint and send E_CONSTRAINTBROKEN.
+    void Break();
+
     /// Release the constraint.
     void ReleaseConstraint();
     /// Apply constraint frames.
@@ -280,6 +311,14 @@ private:
     float motorSpringFrequency_{2.0f};
     /// Motor spring damping ratio.
     float motorSpringDamping_{1.0f};
+    /// Limit spring frequency. 0 is hard limits.
+    float limitSpringFrequency_{};
+    /// Limit spring damping ratio.
+    float limitSpringDamping_{1.0f};
+    /// Break force. 0 never breaks.
+    float breakForce_{};
+    /// Break torque. 0 never breaks.
+    float breakTorque_{};
     /// Recreate constraint flag.
     bool recreateConstraint_;
     /// Coordinate frames dirty flag.

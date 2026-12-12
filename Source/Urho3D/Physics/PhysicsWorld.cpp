@@ -608,6 +608,19 @@ void PhysicsWorld::StepSimulation(unsigned numSteps, float fixedTimeStep, float 
         if (error != JPH::EPhysicsUpdateError::None)
             URHO3D_LOGWARNING("Physics: the Jolt update reports error flags {}", static_cast<unsigned>(error));
 
+        // Collect first: a handler of the broken event may remove constraints
+        ea::vector<WeakPtr<Constraint>> broken;
+        for (Constraint* constraint : constraints_)
+        {
+            if (constraint->IsOverBreakLimit(fixedTimeStep))
+                broken.emplace_back(constraint);
+        }
+        for (const WeakPtr<Constraint>& constraint : broken)
+        {
+            if (constraint)
+                constraint->Break();
+        }
+
         for (const RollingRecord& record : jolt_->contactRecorder_.TakeRolling())
         {
             for (const JPH::BodyID id : SplitBodyPairKey(record.bodies_))
