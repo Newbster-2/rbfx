@@ -92,10 +92,12 @@ public:
     /// Set constraint world space position. Resets both own and other body relative position, ie. zeroes the constraint error.
     /// @property
     void SetWorldPosition(const Vector3& position);
-    /// Set high limit. Interpretation is constraint type specific.
+    /// Set high limit. Interpretation is constraint type specific. Cone twist: x the twist (degrees, either way about the
+    /// frame's X), y the swing (about Y and Z).
     /// @property
     void SetHighLimit(const Vector2& limit);
-    /// Set low limit. Interpretation is constraint type specific.
+    /// Set low limit. Interpretation is constraint type specific. Cone twist: y > 0 is the swing about Z alone (else the
+    /// high limit's y).
     /// @property
     void SetLowLimit(const Vector2& limit);
     /// Set constraint error reduction parameter. Zero = leave to default.

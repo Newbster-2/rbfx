@@ -691,6 +691,9 @@ void Constraint::ApplyFrames()
         {
             const float swing = Clamp(highLimit_.y_ * M_DEGTORAD, 0.0f, JPH::JPH_PI);
             const float twist = Clamp(highLimit_.x_ * M_DEGTORAD, 0.0f, JPH::JPH_PI);
+            // A low limit y > 0 is the swing about the frame's Z axis on its own: an elliptic cone (a trailer turns
+            // far about Y but pitches little about Z).
+            const float swingZ = lowLimit_.y_ > 0.0f ? Clamp(lowLimit_.y_ * M_DEGTORAD, 0.0f, JPH::JPH_PI) : swing;
 
             JPH::SwingTwistConstraintSettings settings;
             settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
@@ -700,8 +703,8 @@ void Constraint::ApplyFrames()
             settings.mPlaneAxis1 = axis1(Vector3::UP);
             settings.mTwistAxis2 = axis2(Vector3::RIGHT);
             settings.mPlaneAxis2 = axis2(Vector3::UP);
-            settings.mNormalHalfConeAngle = swing;
-            settings.mPlaneHalfConeAngle = swing;
+            settings.mNormalHalfConeAngle = swing;  // limits turning about Y (checked: hitch_test)
+            settings.mPlaneHalfConeAngle = swingZ;  // limits turning about Z
             settings.mTwistMinAngle = -twist;
             settings.mTwistMaxAngle = twist;
             constraint_ = settings.Create(body1, body2);
