@@ -1041,9 +1041,12 @@ void DecalSet::UpdateBuffers()
         }
     }
 
-    vertexBuffer_->Unmap();
+    // The last decal gone (expired or removed): nothing was mapped.
+    if (vertices)
+        vertexBuffer_->Unmap();
     vertexBuffer_->ClearDataLost();
-    indexBuffer_->Unmap();
+    if (indices)
+        indexBuffer_->Unmap();
     indexBuffer_->ClearDataLost();
     bufferDirty_ = false;
 }
