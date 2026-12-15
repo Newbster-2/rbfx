@@ -60,19 +60,20 @@ constexpr float ROLL_INFLUENCE = 0.1f;
 class WheelRayFilter : public JPH::BodyFilter
 {
 public:
-    explicit WheelRayFilter(JPH::BodyID chassis) : chassis_(chassis) {}
+    WheelRayFilter(JPH::BodyID chassis, unsigned mask) : chassis_(chassis), mask_(mask) {}
 
     bool ShouldCollide(const JPH::BodyID& bodyID) const override { return bodyID != chassis_; }
 
     bool ShouldCollideLocked(const JPH::Body& body) const override
     {
-        // GroupID is the collision layer, SubGroupID is the collision mask. The ray is on layer 1 with a full mask.
+        // GroupID is the collision layer, SubGroupID is the collision mask. The ray is on layer 1 with the wheel mask.
         const JPH::CollisionGroup& group = body.GetCollisionGroup();
-        return !body.IsSensor() && group.GetGroupID() != 0 && (group.GetSubGroupID() & 1) != 0;
+        return !body.IsSensor() && (group.GetGroupID() & mask_) != 0 && (group.GetSubGroupID() & 1) != 0;
     }
 
 private:
     JPH::BodyID chassis_;
+    unsigned mask_;
 };
 
 /// Inverse of the effective mass of the body for an impulse along the direction at the point.
@@ -202,7 +203,7 @@ struct RaycastVehicleData
         const JPH::RRayCast ray(ToJoltVec3(data.hardPoint_), ToJoltVec3(data.direction_ * rayLength));
         JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> collector;
         system.GetNarrowPhaseQuery().CastRay(
-            ray, MakeRayCastSettings(), collector, {}, {}, WheelRayFilter(chassis.GetID()));
+            ray, MakeRayCastSettings(), collector, {}, {}, WheelRayFilter(chassis.GetID(), wheelMask_));
 
         if (collector.HadHit())
         {
@@ -394,6 +395,8 @@ struct RaycastVehicleData
     }
 
     ea::vector<RaycastWheelData> wheels_;
+    /// Collision layers the wheel rays meet.
+    unsigned wheelMask_{M_MAX_UNSIGNED};
 };
 
 RaycastVehicle::RaycastVehicle(Context* context) :
@@ -473,6 +476,11 @@ void RaycastVehicle::UpdateInput(float steering, float engineForceFactor, float 
         wheel->SetEngineForce(wheel->GetEngineFactor() * engineForceFactor * engineForce_);
         wheel->SetBrakeValue(wheel->GetBrakeFactor() * brakingForceFactor * brakingForce_);
     }
+}
+
+void RaycastVehicle::SetWheelMask(unsigned mask)
+{
+    vehicleData_->wheelMask_ = mask;
 }
 
 void RaycastVehicle::SetInAirRPM(float rpm)

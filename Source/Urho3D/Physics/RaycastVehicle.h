@@ -84,6 +84,8 @@ public:
     /// engine force (probably not what you want).
     /// @property
     void SetInAirRPM(float rpm);
+    /// Set the collision layers the wheel rays meet, all by default. Not an attribute: set it from code.
+    void SetWheelMask(unsigned mask);
     /// Set the coordinate system. The default is (0, 1, 2).
     /// @property
     void SetCoordinateSystem(const IntVector3& coordinateSystem = RIGHT_FORWARD_UP);
