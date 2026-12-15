@@ -33,6 +33,8 @@ static const float DEFAULT_ROLLING_FRICTION = 0.0f;
 static const float DEFAULT_CONTACT_THRESHOLD = 1e18f;
 static const unsigned DEFAULT_COLLISION_LAYER = 0x1;
 static const unsigned DEFAULT_COLLISION_MASK = M_MAX_UNSIGNED;
+/// A kinematic body that moves farther than this in one update jumps: no pose on the way.
+static const float MAX_SPREAD_DISTANCE = 5.0f;
 
 static const char* collisionEventModeNames[] =
 {
@@ -178,6 +180,32 @@ void RigidBody::SetKinematic(bool enable)
     }
 }
 
+void RigidBody::SetFollowParent(bool enable)
+{
+    followParent_ = enable;
+    if (node_)
+    {
+        lastLocalPosition_ = node_->GetPosition();
+        lastLocalRotation_ = node_->GetRotation();
+    }
+}
+
+void RigidBody::GetNextKinematicPose(Vector3& position, Quaternion& rotation) const
+{
+    position = node_ ? node_->GetWorldPosition() : Vector3::ZERO;
+    rotation = node_ ? node_->GetWorldRotation().Normalized() : Quaternion::IDENTITY;
+    const unsigned steps = physicsWorld_ ? physicsWorld_->GetRemainingSteps() : 1;
+    if (steps <= 1 || !body_)
+        return;
+
+    const Vector3 from = ToVector3(body_->GetPosition());
+    if ((position - from).Length() > MAX_SPREAD_DISTANCE)
+        return;
+    const float part = 1.0f / steps;
+    position = from.Lerp(position, part);
+    rotation = ToQuaternion(body_->GetRotation()).Slerp(rotation, part);
+}
+
 void RigidBody::SetTrigger(bool enable)
 {
     if (enable != trigger_)
@@ -261,6 +289,8 @@ void RigidBody::ApplyWorldTransform(const Vector3& newWorldPosition, const Quate
     node_->SetWorldRotation(newWorldRotation);
     lastPosition_ = node_->GetWorldPosition();
     lastRotation_ = node_->GetWorldRotation();
+    lastLocalPosition_ = node_->GetPosition();
+    lastLocalRotation_ = node_->GetRotation();
 
     physicsWorld_->SetApplyingTransforms(false);
 }
@@ -295,6 +325,12 @@ void RigidBody::OnMarkedDirty(Node* node)
         // Check if transform has changed from the last one set in ApplyWorldTransform()
         Vector3 newPosition = node_->GetWorldPosition();
         Quaternion newRotation = node_->GetWorldRotation();
+
+        // After the world transform is read: a node left dirty does not report its next change
+        if (!followParent_ && node_->GetPosition() == lastLocalPosition_ && node_->GetRotation() == lastLocalRotation_)
+            return;
+        lastLocalPosition_ = node_->GetPosition();
+        lastLocalRotation_ = node_->GetRotation();
 
         if (!newRotation.Equals(lastRotation_))
         {
@@ -783,8 +819,10 @@ void RigidBody::PreStepSimulation(float timeStep)
 
     if (kinematic_)
     {
-        bodyInterface->MoveKinematic(
-            body_->GetID(), ToJoltVec3(node_->GetWorldPosition()), ToJoltQuat(node_->GetWorldRotation().Normalized()), timeStep);
+        Vector3 position;
+        Quaternion rotation;
+        GetNextKinematicPose(position, rotation);
+        bodyInterface->MoveKinematic(body_->GetID(), ToJoltVec3(position), ToJoltQuat(rotation.Normalized()), timeStep);
         hasSimulated_ = true;
     }
     else if (body_->IsDynamic() && body_->IsActive())

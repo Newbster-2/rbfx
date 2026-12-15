@@ -596,6 +596,7 @@ void PhysicsWorld::StepSimulation(unsigned numSteps, float fixedTimeStep, float 
 {
     for (unsigned i = 0; i < numSteps; ++i)
     {
+        remainingSteps_ = numSteps - i;
         PreStep(fixedTimeStep);
 
         for (RigidBody* body : rigidBodies_)
@@ -636,6 +637,7 @@ void PhysicsWorld::StepSimulation(unsigned numSteps, float fixedTimeStep, float 
 
         PostStep(fixedTimeStep);
     }
+    remainingSteps_ = 1;
 
     // The original physics clears the forces on each update, also when no substep runs
     if (numSteps == 0 && interpolation_)

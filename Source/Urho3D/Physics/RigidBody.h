@@ -119,6 +119,9 @@ public:
     /// Set rigid body kinematic mode. In kinematic mode forces are not applied to the rigid body.
     /// @property
     void SetKinematic(bool enable);
+    /// Set whether a simulated body moves along when only a parent of its node moves. Default is true. If false, only
+    /// a change of the node's own (local) transform moves the body.
+    void SetFollowParent(bool enable);
     /// Set rigid body trigger mode. In trigger mode collisions are reported but do not apply forces.
     /// @property
     void SetTrigger(bool enable);
@@ -242,6 +245,13 @@ public:
     /// @property
     bool IsKinematic() const { return kinematic_; }
 
+    /// Return whether a simulated body moves along when only a parent of its node moves.
+    bool GetFollowParent() const { return followParent_; }
+
+    /// Return the world pose the next step moves a kinematic body to. The way to the node is spread evenly over the
+    /// steps left in this update. A jump is not spread.
+    void GetNextKinematicPose(Vector3& position, Quaternion& rotation) const;
+
     /// Return whether this RigidBody is acting as a trigger.
     /// @property
     bool IsTrigger() const { return trigger_; }
@@ -362,6 +372,11 @@ private:
     mutable Vector3 lastPosition_;
     /// Last interpolated rotation from the simulation.
     mutable Quaternion lastRotation_;
+    /// Last local transform of the node. Used when the body does not follow the parent.
+    Vector3 lastLocalPosition_;
+    Quaternion lastLocalRotation_;
+    /// Follow parent flag.
+    bool followParent_{true};
     /// Kinematic flag.
     bool kinematic_;
     /// Trigger flag.

@@ -282,6 +282,9 @@ public:
     /// Return whether node dirtying should be disregarded.
     bool IsApplyingTransforms() const { return applyingTransforms_; }
 
+    /// Return the number of steps left in this update, the current one included. At least 1.
+    unsigned GetRemainingSteps() const { return remainingSteps_; }
+
     /// Return whether is currently inside the simulation substep loop.
     bool IsSimulating() const { return simulating_; }
 
@@ -370,6 +373,8 @@ private:
     VariantMap nodeCollisionData_;
     /// Preallocated buffer for physics collision contact data.
     VectorBuffer contacts_;
+    /// Steps left in this update, the current one included.
+    unsigned remainingSteps_{1};
     /// Simulation substeps per second.
     unsigned fps_{DEFAULT_FPS};
     /// Maximum number of simulation substeps per frame. 0 (default) unlimited, or negative values for adaptive timestep.
