@@ -108,14 +108,14 @@ void TriggerAnimator::RegisterEnter(Node* node)
             OnEnter();
         }
     }
-    activeCollisions_.insert(node);
+    activeCollisions_.insert(WeakPtr<Node>(node));
 }
 
 void TriggerAnimator::RegisterExit(Node* node)
 {
-    if (!node)
-        return;
-    activeCollisions_.erase(node);
+    // A removed node sends a null node, so purge expired entries before the null check.
+    for (auto it = activeCollisions_.begin(); it != activeCollisions_.end();)
+        it = (it->Expired() || it->Get() == node) ? activeCollisions_.erase(it) : ++it;
     if (activeCollisions_.empty())
     {
         if (isEntered_)
@@ -143,6 +143,20 @@ void TriggerAnimator::HandleNodeCollisionEnd(StringHash eventType, VariantMap& e
     RegisterExit(other);
 }
 
+void TriggerAnimator::HandlePostStep(StringHash eventType, VariantMap& eventData)
+{
+    if (!isEntered_)
+        return;
+    for (const WeakPtr<Node>& node : activeCollisions_)
+    {
+        if (node.Expired())
+        {
+            RegisterExit(nullptr);
+            return;
+        }
+    }
+}
+
 void TriggerAnimator::UpdateSubscriptions()
 {
     const bool subscribe = GetNode() != nullptr && IsEnabledEffective();
@@ -153,18 +167,22 @@ void TriggerAnimator::UpdateSubscriptions()
         {
             SubscribeToEvent(GetNode(), E_NODECOLLISIONSTART, URHO3D_HANDLER(TriggerAnimator, HandleNodeCollisionStart));
             SubscribeToEvent(GetNode(), E_NODECOLLISIONEND, URHO3D_HANDLER(TriggerAnimator, HandleNodeCollisionEnd));
+            SubscribeToEvent(E_PHYSICSPOSTSTEP, URHO3D_HANDLER(TriggerAnimator, HandlePostStep));
         }
         else
         {
             UnsubscribeFromEvent(E_NODECOLLISIONSTART);
             UnsubscribeFromEvent(E_NODECOLLISIONEND);
+            UnsubscribeFromEvent(E_PHYSICSPOSTSTEP);
+            activeCollisions_.clear();
+            RegisterExit(nullptr);
         }
     }
 }
 
 void TriggerAnimator::StartAnimation(Animation* animation)
 {
-    if (!animation)
+    if (!animation || !GetNode())
         return;
 
     const auto animationController = GetNode()->GetComponent<AnimationController>();

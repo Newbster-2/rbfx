@@ -52,6 +52,7 @@ struct ConvexData : public CollisionGeometryData
     ConvexData(Model* model, unsigned lodLevel);
     /// Construct from a custom geometry.
     explicit ConvexData(CustomGeometry* custom);
+    ~ConvexData() override;
 
     /// Build the convex hull from vertices.
     void BuildHull(const ea::vector<Vector3>& vertices);
@@ -64,6 +65,10 @@ struct ConvexData : public CollisionGeometryData
     ea::shared_array<unsigned> indexData_;
     /// Number of indices.
     unsigned indexCount_{};
+    /// Unscaled Jolt hull, shared by all instances. It holds a reference. Null until first use.
+    JPH::Shape* hull_{};
+    /// Margin of the cached hull. Another margin rebuilds the hull.
+    float hullMargin_{};
 };
 
 /// Heightfield geometry data.

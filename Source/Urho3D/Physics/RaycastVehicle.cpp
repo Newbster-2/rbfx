@@ -365,7 +365,6 @@ struct RaycastVehicleData
 
         for (RaycastWheelData& data : wheels_)
         {
-            UpdateWheelWorldData(data, GetChassisTransform(hull, false));
             RayCast(data, system, chassis);
         }
 
@@ -387,7 +386,7 @@ struct RaycastVehicleData
                 const Vector3 velocity = PointVelocity(chassis, data.hardPoint_);
                 const Vector3 groundForward =
                     forward - data.contactNormal_ * forward.DotProduct(data.contactNormal_);
-                data.deltaRotation_ = groundForward.DotProduct(velocity) * timeStep / data.wheel_->GetRadius();
+                data.deltaRotation_ = groundForward.DotProduct(velocity) * timeStep / Max(data.wheel_->GetRadius(), M_EPSILON);
             }
             data.rotation_ += data.deltaRotation_;
             data.deltaRotation_ *= 0.99f;
@@ -432,8 +431,6 @@ void RaycastVehicle::OnNodeSet(Node* previousNode, Node* currentNode)
 {
     if (node_)
         node_->AddListener(this);
-
-    OnSetEnabled();
 }
 
 void RaycastVehicle::RemoveWheel(RaycastVehicleWheel* wheel)
@@ -504,15 +501,6 @@ void RaycastVehicle::ResetWheels()
     }
 }
 
-void RaycastVehicle::InvalidateStaticWheelParameters(unsigned wheelIndex)
-{
-    // The simulation reads the wheel component directly, so there is no copy to update
-}
-
-void RaycastVehicle::InvalidateDynamicWheelParameters(unsigned wheelIndex)
-{
-}
-
 void RaycastVehicle::DrawWheelDebugGeometry(unsigned wheelIndex, DebugRenderer* debug, bool depthTest) const
 {
     const RaycastVehicleWheel* wheel = GetWheel(wheelIndex);
@@ -544,10 +532,6 @@ void RaycastVehicle::OnMarkedDirty(Node* node)
         for (int i = 0; i < GetNumWheels(); i++)
             UpdateWheelTransform(i, false);
     }
-}
-
-void RaycastVehicle::OnSetEnabled()
-{
 }
 
 void RaycastVehicle::ApplyAttributes()
@@ -625,7 +609,7 @@ void RaycastVehicle::FixedPostUpdate(float timeStep)
         {
             const float delta = inAirRPM_ != 0.0f
                 ? inAirRPM_ * timeStep / 60.0f
-                : 8.0f * wheel->GetEngineForce() * timeStep / (hullBody_->GetMass() * wheel->GetRadius());
+                : 8.0f * wheel->GetEngineForce() * timeStep / (hullBody_->GetMass() * Max(wheel->GetRadius(), M_EPSILON));
             if (Abs(data.deltaRotation_) < Abs(delta))
             {
                 data.rotation_ += delta - data.deltaRotation_;

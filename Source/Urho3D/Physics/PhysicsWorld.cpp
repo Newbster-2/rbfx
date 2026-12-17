@@ -399,16 +399,25 @@ void CastShape(JPH::PhysicsSystem& system, PhysicsRaycastResult& result, const J
 void CollideShape(JPH::PhysicsSystem& system, ea::vector<RigidBody*>& result, const JPH::Shape* shape,
     JPH::RMat44Arg centerOfMassTransform, unsigned collisionMask, JPH::BodyID ignoredBody = {})
 {
-    JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
+    // Keeps one hit for each body, so a trimesh does not collect one hit for each triangle
+    struct BodyCollector : JPH::CollideShapeCollector
+    {
+        ea::vector<JPH::BodyID> bodies_;
+        void AddHit(const JPH::CollideShapeResult& hit) override
+        {
+            if (!bodies_.contains(hit.mBodyID2))
+                bodies_.push_back(hit.mBodyID2);
+        }
+    } collector;
     const QueryBodyFilter filter(collisionMask, ignoredBody);
     JPH::CollideShapeSettings settings;
     settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
     system.GetNarrowPhaseQuery().CollideShape(shape, JPH::Vec3::sReplicate(1.0f), centerOfMassTransform, settings,
         JPH::RVec3::sZero(), collector, {}, {}, filter);
 
-    for (const JPH::CollideShapeResult& hit : collector.mHits)
+    for (const JPH::BodyID id : collector.bodies_)
     {
-        RigidBody* body = GetRigidBody(system, hit.mBodyID2);
+        RigidBody* body = GetRigidBody(system, id);
         if (body && !result.contains(body))
             result.push_back(body);
     }
@@ -491,7 +500,7 @@ struct PhysicsWorld::JoltData
     JPH::ObjectLayerPairFilterTable objectLayerFilter_;
     ea::unique_ptr<JPH::ObjectVsBroadPhaseLayerFilterTable> objectVsBroadPhaseFilter_;
     JPH::Ref<JPH::GroupFilter> groupFilter_;
-    JPH::TempAllocatorImpl tempAllocator_;
+    JPH::TempAllocatorImplWithMallocFallback tempAllocator_;
     JPH::JobSystemThreadPool jobSystem_;
     ContactRecorder contactRecorder_;
     JPH::PhysicsSystem system_;
@@ -585,7 +594,8 @@ void PhysicsWorld::Update(float timeStep)
     simulating_ = true;
     PreUpdate(timeStep);
 
-    StepSimulation(numSteps, internalTimeStep, timeAcc_);
+    // The adaptive step has no remainder: blend 1 shows the current state
+    StepSimulation(numSteps, internalTimeStep, maxSubSteps_ < 0 ? internalTimeStep : timeAcc_);
 
     PostUpdate(timeStep, timeAcc_);
     simulating_ = false;
@@ -606,8 +616,12 @@ void PhysicsWorld::StepSimulation(unsigned numSteps, float fixedTimeStep, float 
         const JPH::EPhysicsUpdateError error =
             jolt_->system_.Update(fixedTimeStep, 1, &jolt_->tempAllocator_, &jolt_->jobSystem_);
         inJoltUpdate_ = false;
-        if (error != JPH::EPhysicsUpdateError::None)
-            URHO3D_LOGWARNING("Physics: the Jolt update reports error flags {}", static_cast<unsigned>(error));
+        if (static_cast<unsigned>(error) != lastUpdateError_)
+        {
+            lastUpdateError_ = static_cast<unsigned>(error);
+            if (lastUpdateError_ != 0)
+                URHO3D_LOGWARNING("Physics: the Jolt update reports error flags {}", lastUpdateError_);
+        }
 
         // Collect first: a handler of the broken event may remove constraints
         ea::vector<WeakPtr<Constraint>> broken;
@@ -930,7 +944,7 @@ void PhysicsWorld::SendCollisionEvents()
 
     // Jolt reports no contacts for sleeping bodies, so an unchanged sleeping pair keeps its stored contacts
     const JPH::BodyInterface& bodyInterface = jolt_->system_.GetBodyInterface();
-    for (const auto& [key, pair] : previousCollisions_)
+    for (auto& [key, pair] : previousCollisions_)
     {
         if (currentCollisions_.find(key) != currentCollisions_.end() || !pair.bodyA_ || !pair.bodyB_)
             continue;
@@ -940,7 +954,7 @@ void PhysicsWorld::SendCollisionEvents()
             continue;
         const auto bodies = SplitBodyPairKey(key);
         if (bodyInterface.IsAdded(bodies[0]) && bodyInterface.IsAdded(bodies[1]))
-            currentCollisions_[key] = pair;
+            currentCollisions_[key] = ea::move(pair);
     }
 
     // Event handlers can destroy bodies and nodes, so check the weak pointers after each event
@@ -1214,7 +1228,9 @@ void PhysicsWorld::OnSceneSet(Scene* previousScene, Scene* scene)
         scene_ = GetScene();
         SubscribeToEvent(scene_, E_SCENESUBSYSTEMUPDATE, &PhysicsWorld::HandleSceneSubsystemUpdate);
         SubscribeToEvent(scene_, E_WORLDORIGINUPDATE, &PhysicsWorld::HandleWorldOriginUpdate);
+#ifdef URHO3D_PARTICLE_GRAPH
         SubscribeToEvent(scene_, E_PARTICLEBOUNCE, &PhysicsWorld::HandleParticleBounce);
+#endif
 #ifdef URHO3D_NAVIGATION
         SubscribeToEvent(scene_, E_NAVIGATIONGEOMETRYCOLLECT, &PhysicsWorld::HandleNavigationGeometryCollect);
         SubscribeToEvent(scene_, E_NAVIGATIONGEOMETRYBUILD, &PhysicsWorld::HandleNavigationGeometryBuild);
@@ -1227,7 +1243,9 @@ void PhysicsWorld::OnSceneSet(Scene* previousScene, Scene* scene)
     {
         UnsubscribeFromEvent(E_SCENESUBSYSTEMUPDATE);
         UnsubscribeFromEvent(E_WORLDORIGINUPDATE);
+#ifdef URHO3D_PARTICLE_GRAPH
         UnsubscribeFromEvent(E_PARTICLEBOUNCE);
+#endif
 #ifdef URHO3D_NAVIGATION
         UnsubscribeFromEvent(E_NAVIGATIONGEOMETRYCOLLECT);
         UnsubscribeFromEvent(E_NAVIGATIONGEOMETRYBUILD);
@@ -1238,42 +1256,52 @@ void PhysicsWorld::OnSceneSet(Scene* previousScene, Scene* scene)
     }
 }
 
+#ifdef URHO3D_PARTICLE_GRAPH
 void PhysicsWorld::HandleParticleBounce(StringHash eventType, VariantMap& eventData)
 {
     using namespace ParticleBounce;
+    if (eventData[P_HANDLED].GetBool())
+        return;
+
     auto* node = static_cast<Node*>(eventData[P_NODE].GetPtr());
-    Vector3 pos = eventData[P_POSITION].GetVector3();
-    Vector3 velocity = eventData[P_VELOCITY].GetVector3();
+    auto* batch = static_cast<ParticleBounceBatch*>(eventData[P_BATCH].GetVoidPtr());
     const float timeStep = eventData[P_TIMESTEP].GetFloat();
+    const float bounceFactor = eventData[P_BOUNCEFACTOR].GetFloat();
+    const float dampen = eventData[P_DAMPEN].GetFloat();
+    const Vector3 gravityStep = GetGravity() * timeStep;
 
-    velocity += GetGravity() * timeStep;
-    PhysicsRaycastResult res;
-    const Vector3 offset = velocity * timeStep;
-
-    const float distance = offset.Length();
-    if (distance > 1e-6f)
+    for (unsigned i = 0; i < batch->numParticles_; ++i)
     {
-        Vector3 wp = node->LocalToWorld(pos);
-        const float radius = 0.1f;
-        SphereCast(res, Ray(wp, offset * (1.0f / distance)), radius, distance);
-        if (res.body_)
+        Vector3& pos = batch->positions_[i];
+        Vector3& velocity = batch->velocities_[i];
+
+        velocity += gravityStep;
+        PhysicsRaycastResult res;
+        const Vector3 offset = velocity * timeStep;
+
+        const float distance = offset.Length();
+        if (distance > 1e-6f)
         {
-            wp = wp.Lerp(res.position_, 0.99f);
-            pos = node->WorldToLocal(wp);
-            const float bounceScale = (1.0f + eventData[P_BOUNCEFACTOR].GetFloat()) * velocity.DotProduct(res.normal_);
-            velocity -= res.normal_ * bounceScale;
-            const float dampen = eventData[P_DAMPEN].GetFloat();
-            if (dampen > 0.0f)
-                velocity *= (1.0f - dampen);
+            Vector3 wp = node->LocalToWorld(pos);
+            const float radius = 0.1f;
+            SphereCast(res, Ray(wp, offset * (1.0f / distance)), radius, distance);
+            if (res.body_)
+            {
+                wp = wp.Lerp(res.position_, 0.99f);
+                pos = node->WorldToLocal(wp);
+                const float bounceScale = (1.0f + bounceFactor) * velocity.DotProduct(res.normal_);
+                velocity -= res.normal_ * bounceScale;
+                if (dampen > 0.0f)
+                    velocity *= (1.0f - dampen);
+            }
+            else
+                pos += offset;
         }
-        else
-            pos += offset;
     }
 
-    eventData[P_POSITION] = pos;
-    eventData[P_VELOCITY] = velocity;
     eventData[P_HANDLED] = true;
 }
+#endif
 
 #ifdef URHO3D_NAVIGATION
 

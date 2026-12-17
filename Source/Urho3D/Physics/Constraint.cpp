@@ -800,7 +800,8 @@ void Constraint::CreateConstraint()
 {
     URHO3D_PROFILE("CreateConstraint");
 
-    cachedWorldScale_ = node_->GetWorldScale();
+    if (node_)
+        cachedWorldScale_ = node_->GetWorldScale();
 
     ReleaseConstraint();
 

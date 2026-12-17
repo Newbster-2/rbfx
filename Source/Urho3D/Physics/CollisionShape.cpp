@@ -255,6 +255,12 @@ ConvexData::ConvexData(CustomGeometry* custom)
     BuildHull(vertices);
 }
 
+ConvexData::~ConvexData()
+{
+    if (hull_)
+        hull_->Release();
+}
+
 void ConvexData::BuildHull(const ea::vector<Vector3>& vertices)
 {
     vertexCount_ = 0;
@@ -424,11 +430,27 @@ JPH::Ref<JPH::Shape> CreateCollisionGeometryDataShape(ShapeType shapeType, Colli
             if (!convex->vertexCount_)
                 return nullptr;
 
-            JPH::Array<JPH::Vec3> points;
-            for (unsigned i = 0; i < convex->vertexCount_; ++i)
-                points.push_back(ToJoltVec3(convex->vertexData_[i]));
-            // Jolt makes the convex radius smaller if the hull is too thin for it
-            return CreateJoltShape(JPH::ConvexHullShapeSettings(points, margin), scale);
+            // The hull build has no lock: call this from the main thread only.
+            // shortcut: one cached margin per geometry, a different margin rebuilds the hull
+            if (!convex->hull_ || convex->hullMargin_ != margin)
+            {
+                JPH::Array<JPH::Vec3> points;
+                for (unsigned i = 0; i < convex->vertexCount_; ++i)
+                    points.push_back(ToJoltVec3(convex->vertexData_[i]));
+                // Jolt makes the convex radius smaller if the hull is too thin for it
+                const auto hull = JPH::ConvexHullShapeSettings(points, margin).Create();
+                if (hull.HasError())
+                {
+                    URHO3D_LOGERROR("Can not create collision shape: {}", hull.GetError().c_str());
+                    return nullptr;
+                }
+                hull.Get()->AddRef();
+                if (convex->hull_)
+                    convex->hull_->Release();
+                convex->hull_ = hull.Get();
+                convex->hullMargin_ = margin;
+            }
+            return scaleShape(convex->hull_);
         }
     default:
         return nullptr;
@@ -940,7 +962,9 @@ void CollisionShape::UpdateShape()
 {
     URHO3D_PROFILE("UpdateCollisionShape");
 
-    ReleaseShape();
+    // Callers notify the rigid body afterwards, so do not use ReleaseShape here
+    SetJoltShape(nullptr);
+    geometry_.Reset();
 
     // If no physics world available now mark for retry later
     if (!physicsWorld_)

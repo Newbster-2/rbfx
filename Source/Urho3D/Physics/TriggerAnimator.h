@@ -60,6 +60,8 @@ protected:
     void HandleNodeCollisionStart(StringHash eventType, VariantMap& eventData);
     /// Handle trigger been exited.
     void HandleNodeCollisionEnd(StringHash eventType, VariantMap& eventData);
+    /// Detect removed nodes, which send no end event.
+    void HandlePostStep(StringHash eventType, VariantMap& eventData);
     /// Update subscriptions.
     void UpdateSubscriptions();
     /// Start selected animation. The argument should be either enter or exit animation.
@@ -73,7 +75,7 @@ private:
     /// Exit animation.
     SharedPtr<Animation> exitAnimation_;
     /// Set of active collisions.
-    ea::hash_set<Node*> activeCollisions_;
+    ea::hash_set<WeakPtr<Node>> activeCollisions_;
     /// Last known state: true in entered.
     bool isEntered_{};
 };

@@ -41,29 +41,30 @@ public:
             RayCastAndBounce(context, node, physics, pin2[i], pin3[i]);
         }
 #else
+        if (numParticles == 0)
+            return;
         using namespace ParticleBounce;
-        auto bounce = static_cast<Bounce*>(GetGraphNode());
-        Scene* scene = GetScene();
         for (unsigned i = 0; i < numParticles; ++i)
         {
             pin2[i] = pin0[i];
             pin3[i] = pin1[i];
+        }
 
-            VariantMap& eventData = scene->GetEventDataMap();
-            eventData[P_NODE] = GetNode();
-            eventData[P_POSITION] = pin2[i];
-            eventData[P_VELOCITY] = pin3[i];
-            eventData[P_TIMESTEP] = context.timeStep_;
-            eventData[P_BOUNCEFACTOR] = bounce->GetBounceFactor();
-            eventData[P_DAMPEN] = bounce->GetDampen();
-            scene->SendEvent(E_PARTICLEBOUNCE, eventData);
+        auto bounce = static_cast<Bounce*>(GetGraphNode());
+        Scene* scene = GetScene();
+        ParticleBounceBatch batch{pin2, pin3, numParticles};
+        VariantMap& eventData = scene->GetEventDataMap();
+        eventData[P_NODE] = GetNode();
+        eventData[P_BATCH] = static_cast<void*>(&batch);
+        eventData[P_TIMESTEP] = context.timeStep_;
+        eventData[P_BOUNCEFACTOR] = bounce->GetBounceFactor();
+        eventData[P_DAMPEN] = bounce->GetDampen();
+        eventData[P_HANDLED] = false;
+        scene->SendEvent(E_PARTICLEBOUNCE, eventData);
 
-            if (eventData[P_HANDLED].GetBool())
-            {
-                pin2[i] = eventData[P_POSITION].GetVector3();
-                pin3[i] = eventData[P_VELOCITY].GetVector3();
-            }
-            else
+        if (!eventData[P_HANDLED].GetBool())
+        {
+            for (unsigned i = 0; i < numParticles; ++i)
                 pin2[i] += pin3[i] * context.timeStep_;
         }
 #endif

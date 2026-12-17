@@ -159,16 +159,8 @@ void RaycastVehicleWheel::ConnectionPointFromTransform()
     } \
     void RaycastVehicleWheel::setter(type value) \
     { \
-        if (field != value) \
-        { \
-            field = value; \
-            if (vehicle_) \
-                vehicle_->InvalidateStaticWheelParameters(wheelIndex_); \
-        } \
+        field = value; \
     }
-
-/// Define getters and setters for static wheel properties defined by user.
-/// These properties usually don't change during the game.
 
 DEFINE_ACCESSOR(GetConnectionPoint, SetConnectionPoint, connectionPoint_, Vector3);
 DEFINE_ACCESSOR(GetOffset, SetOffset, offset_, Vector3);
@@ -189,42 +181,9 @@ DEFINE_ACCESSOR(GetSteeringFactor, SetSteeringFactor, steeringFactor_, float);
 DEFINE_ACCESSOR(GetEngineFactor, SetEngineFactor, engineFactor_, float);
 DEFINE_ACCESSOR(GetBrakeFactor, SetBrakeFactor, brakeFactor_, float);
 
-#undef DEFINE_ACCESSOR
-
-/// Define getters and setters for wheel properties that may update frequently with user input.
-
-#define DEFINE_ACCESSOR(getter, setter, field, type) \
-    type RaycastVehicleWheel::getter() const \
-    { \
-        return field; \
-    } \
-    void RaycastVehicleWheel::setter(type value) \
-    { \
-        if (field != value) \
-        { \
-            field = value; \
-            if (vehicle_) \
-                vehicle_->InvalidateDynamicWheelParameters(wheelIndex_); \
-        } \
-    }
-
 DEFINE_ACCESSOR(GetSteeringValue, SetSteeringValue, steeringValue_, float);
 DEFINE_ACCESSOR(GetBrakeValue, SetBrakeValue, brake_, float);
 DEFINE_ACCESSOR(GetEngineForce, SetEngineForce, engineForce_, float);
-
-#undef DEFINE_ACCESSOR
-
-/// Define getters and setters for wheel properties that may update frequently by physics.
-
-#define DEFINE_ACCESSOR(getter, setter, field, type) \
-    type RaycastVehicleWheel::getter() const \
-    { \
-        return field; \
-    } \
-    void RaycastVehicleWheel::setter(type value) \
-    { \
-        field = value; \
-    }
 
 DEFINE_ACCESSOR(GetSkidInfoCumulative, SetSkidInfoCumulative, skidInfoCumulative_, float);
 DEFINE_ACCESSOR(GetSideSlipSpeed, SetSideSlipSpeed, sideSlipSpeed_, float);

@@ -35,9 +35,6 @@ public:
     /// Visualize wheel as debug geometry.
     void DrawWheelDebugGeometry(unsigned index, DebugRenderer* debug, bool depthTest) const;
 
-    /// Handle enabled/disabled state change.
-    void OnSetEnabled() override;
-
     /// Perform post-load after deserialization. Acquire the components from the scene nodes.
     void ApplyAttributes() override;
     /// Immediately apply wheel attributes to physics.
@@ -68,11 +65,6 @@ public:
     /// Sets node initial positions.
     void ResetWheels();
 
-    /// Mark wheel static data as dirty and update it before simulation.
-    void InvalidateStaticWheelParameters(unsigned wheelIndex);
-    /// Mark wheel dynamic data as dirty and update it before simulation.
-    void InvalidateDynamicWheelParameters(unsigned wheelIndex);
-    
 
     /// Update transform for particular wheel.
     void UpdateWheelTransform(int wheel, bool interpolated);

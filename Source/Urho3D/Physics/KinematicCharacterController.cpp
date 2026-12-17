@@ -137,7 +137,6 @@ void KinematicCharacterController::OnSetAttribute(const AttributeInfo& attr, con
 
 void KinematicCharacterController::ApplyAttributes()
 {
-    ActivateIfEnabled();
     if (readdToWorld_)
     {
         ApplySettings(true);
@@ -145,6 +144,7 @@ void KinematicCharacterController::ApplyAttributes()
             WarpKinematic(node_->GetWorldPosition());
         readdToWorld_ = false;
     }
+    ActivateIfEnabled();
 }
 
 void KinematicCharacterController::OnSetEnabled()

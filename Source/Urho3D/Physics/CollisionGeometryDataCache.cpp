@@ -54,6 +54,10 @@ CollisionGeometryDataCache::~CollisionGeometryDataCache()
 
 SharedPtr<CollisionGeometryData> CollisionGeometryDataCache::GetOrCreateGeometry(Model* model, unsigned lodLevel)
 {
+    // A bad LOD level from a scene file must not size the cache vector
+    if (const unsigned numLods = model->GetNumGeometryLodLevels(0))
+        lodLevel = Min(lodLevel, numLods - 1);
+
     if (const auto cachedGeometry = GetCachedGeometry(model, lodLevel))
         return cachedGeometry;
 
@@ -62,6 +66,7 @@ SharedPtr<CollisionGeometryData> CollisionGeometryDataCache::GetOrCreateGeometry
     if (!HasDynamicBuffers(model, lodLevel))
     {
         StoreCachedGeometry(model, lodLevel, geometry);
+        Prune();
 
         WeakPtr<CollisionGeometryDataCache> weakSelf{this};
         WeakPtr<Model> weakModel{model};
