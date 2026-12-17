@@ -284,7 +284,8 @@ foreach (dep ${PUBLIC_THIRD_PARTY_DEPENDENCIES})
             endforeach()
 
             if(PROCESSED_INCLUDES)
-                target_include_directories(Urho3D PUBLIC ${PROCESSED_INCLUDES})
+                # SYSTEM stops third-party header warnings in targets that use Urho3D.
+                target_include_directories(Urho3D SYSTEM PUBLIC ${PROCESSED_INCLUDES})
             endif()
         endif ()
         get_target_property(VALUE ${dep} INTERFACE_LINK_LIBRARIES)
@@ -414,8 +415,11 @@ if (WEB)
     target_compile_options(Urho3D PRIVATE $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-O3>)
     target_link_options(Urho3D PRIVATE $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-sAGGRESSIVE_VARIABLE_ELIMINATION=1>)
     target_compile_options(Urho3D PUBLIC $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:${EMCC_WITH_SOURCE_MAPS_FLAG}>)
-    target_link_libraries(Urho3D PUBLIC -sFETCH -sDISABLE_EXCEPTION_CATCHING=1 -sFORCE_FILESYSTEM=1 -sDISABLE_DEPRECATED_FIND_EVENT_TARGET_BEHAVIOR=0 -lidbfs.js)
-    target_link_libraries(Urho3D PUBLIC --bind)
+
+    # Linker flags that belong ONLY tothe main executable (MAIN_MODULE), not shared libraries (SIDE_MODULE):
+    target_link_libraries(Urho3D PUBLIC "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-sFETCH -sDISABLE_EXCEPTION_CATCHING=1 -sFORCE_FILESYSTEM=1 -sDISABLE_DEPRECATED_FIND_EVENT_TARGET_BEHAVIOR=0 -lidbfs.js --bind>"
+    )
+
     if (NOT EMSCRIPTEN_TOTAL_MEMORY OR "${EMSCRIPTEN_TOTAL_MEMORY}" STREQUAL "0")
         target_link_libraries(Urho3D PUBLIC "-s ALLOW_MEMORY_GROWTH=1" --no-heap-copy)
     else ()

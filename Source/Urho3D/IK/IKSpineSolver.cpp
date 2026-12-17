@@ -176,9 +176,17 @@ float IKSpineSolver::WeightFunction(float x) const
     }
 }
 
-void IKSpineSolver::SolveInternal(const Transform& frameOfReference, const IKSettings& settings, float timeStep)
+void IKSpineSolver::SolveInternal(const Transform& frameOfReference, const IKSolverSettings& settings, float timeStep)
 {
     EnsureInitialized();
+
+    const float solverWeight = Clamp(settings.weight_ * settings.weightSpine_, 0.0f, 1.0f);
+    const float positionWeight = positionWeight_ * solverWeight;
+    const float rotationWeight = rotationWeight_ * solverWeight;
+    const float twistWeight = twistWeight_ * solverWeight;
+
+    if (positionWeight < M_LARGE_EPSILON && rotationWeight < M_LARGE_EPSILON && twistWeight < M_LARGE_EPSILON)
+        return;
 
     auto& bones = chain_.GetNodes();
     if (bones.size() < 2)
@@ -197,19 +205,19 @@ void IKSpineSolver::SolveInternal(const Transform& frameOfReference, const IKSet
 
     // Interpolate rotation to apply solver weight
     for (ea::vector<IKNode*>::size_type i = 0; i < bones.size(); ++i)
-        bones[i]->rotation_ = originalBoneRotations_[i].Slerp(bones[i]->rotation_, positionWeight_);
+        bones[i]->rotation_ = originalBoneRotations_[i].Slerp(bones[i]->rotation_, positionWeight);
 
     // Solve rotations for partial solver weight for twist target
     const float twistAngle =
         twistTarget_ ? GetTwistAngle(frameOfReference, chain_.GetSegments().back(), twistTarget_) : 0.0f;
-    chain_.Twist(twistAngle * twistWeight_, settings);
+    chain_.Twist(twistAngle * twistWeight, settings);
 
     // Apply target rotation if needed
-    if (rotationWeight_ > 0.0f)
+    if (rotationWeight > 0.0f)
     {
         IKNode& lastBone = *bones.back();
         const Quaternion targetRotation = target_->GetWorldRotation() * lastBone.localOriginalRotation_;
-        lastBone.rotation_ = lastBone.rotation_.Slerp(targetRotation, rotationWeight_);
+        lastBone.rotation_ = lastBone.rotation_.Slerp(targetRotation, rotationWeight);
     }
 }
 
