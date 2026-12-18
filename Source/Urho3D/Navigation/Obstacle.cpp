@@ -18,6 +18,16 @@
 namespace Urho3D
 {
 
+static const char* obstacleShapeNames[] = {
+    "Cylinder",
+    "Box",
+    "Oriented Box",
+    nullptr
+};
+
+/// Changes smaller than this (in mesh units) don't update the mesh.
+static const float OBSTACLE_TOLERANCE = 0.05f;
+
 Obstacle::Obstacle(Context* context) :
     Component(context),
     height_(5.0f),
@@ -36,6 +46,8 @@ void Obstacle::RegisterObject(Context* context)
 {
     context->AddFactoryReflection<Obstacle>(Category_Navigation);
 
+    URHO3D_ENUM_ACCESSOR_ATTRIBUTE("Shape", GetShape, SetShape, ObstacleShape, obstacleShapeNames, OBSTACLE_CYLINDER, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Size", GetSize, SetSize, Vector3, Vector3::ONE, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Radius", GetRadius, SetRadius, float, 5.0f, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Height", GetHeight, SetHeight, float, 5.0f, AM_DEFAULT);
 }
@@ -51,16 +63,32 @@ void Obstacle::OnSetEnabled()
     }
 }
 
+void Obstacle::SetShape(ObstacleShape shape)
+{
+    shape_ = shape;
+    UpdateOwnerMesh();
+}
+
+void Obstacle::SetSize(const Vector3& size)
+{
+    size_ = size;
+    UpdateOwnerMesh();
+}
+
 void Obstacle::SetHeight(float newHeight)
 {
     height_ = newHeight;
-    if (IsEnabledEffective() && ownerMesh_)
-        ownerMesh_->ObstacleChanged(this);
+    UpdateOwnerMesh();
 }
 
 void Obstacle::SetRadius(float newRadius)
 {
     radius_ = newRadius;
+    UpdateOwnerMesh();
+}
+
+void Obstacle::UpdateOwnerMesh()
+{
     if (IsEnabledEffective() && ownerMesh_)
         ownerMesh_->ObstacleChanged(this);
 }
@@ -116,9 +144,13 @@ void Obstacle::OnMarkedDirty(Node* node)
         return;
     }
     // Moved with its mesh's node (a frame): the same place in the mesh, nothing to update.
-    if (!ownerMesh_ || (GetMeshPosition() - meshPosition_).LengthSquared() < 0.05f * 0.05f)
+    if (!ownerMesh_)
         return;
-    ownerMesh_->ObstacleChanged(this);
+    const ObstacleFootprint now = GetFootprint();
+    const float turned = Abs(Sin(now.yaw_ - footprint_.yaw_)) * Max(now.halfSize_.x_, now.halfSize_.z_);
+    if ((now.position_ - footprint_.position_).Length() >= OBSTACLE_TOLERANCE
+        || (now.halfSize_ - footprint_.halfSize_).Length() >= OBSTACLE_TOLERANCE || turned >= OBSTACLE_TOLERANCE)
+        ownerMesh_->ObstacleChanged(this);
 }
 
 void Obstacle::JoinMesh(DynamicNavigationMesh* mesh)
@@ -136,11 +168,29 @@ void Obstacle::JoinMesh(DynamicNavigationMesh* mesh)
     SubscribeToEvent(mesh, E_NAVIGATION_TILE_ADDED, URHO3D_HANDLER(Obstacle, HandleNavigationTileAdded));
 }
 
-Vector3 Obstacle::GetMeshPosition() const
+ObstacleFootprint Obstacle::GetFootprint() const
 {
-    const Vector3 world = node_->GetWorldPosition();
     Node* meshNode = ownerMesh_ ? ownerMesh_->GetNode() : nullptr;
-    return meshNode ? meshNode->GetWorldTransform().Inverse() * world : world;
+    const Matrix3x4 transform =
+        meshNode ? meshNode->GetWorldTransform().Inverse() * node_->GetWorldTransform() : node_->GetWorldTransform();
+    const Vector3 scale = transform.Scale();
+    const float margin = ownerMesh_ ? ownerMesh_->GetAgentRadius() : 0.0f;
+
+    ObstacleFootprint result;
+    result.position_ = transform.Translation();
+    if (shape_ == OBSTACLE_CYLINDER)
+    {
+        const float radius = radius_ * Max(scale.x_, scale.z_) + margin;
+        result.halfSize_ = {radius, height_ * scale.y_ * 0.5f, radius};
+    }
+    else
+        result.halfSize_ = size_ * scale * 0.5f + Vector3(margin, 0.0f, margin);
+    if (shape_ == OBSTACLE_ORIENTED_BOX)
+    {
+        const Vector3 forward = transform.Rotation() * Vector3::FORWARD;
+        result.yaw_ = Atan2(forward.x_, forward.z_);
+    }
+    return result;
 }
 
 void Obstacle::HandleNavigationTileAdded(StringHash eventType, VariantMap& eventData)
@@ -153,8 +203,20 @@ void Obstacle::HandleNavigationTileAdded(StringHash eventType, VariantMap& event
 
 void Obstacle::DrawDebugGeometry(DebugRenderer* debug, bool depthTest)
 {
-    if (debug && IsEnabledEffective())
-        debug->AddCylinder(node_->GetWorldPosition(), radius_, height_, Color(0.0f, 1.0f, 1.0f), depthTest);
+    if (!debug || !IsEnabledEffective())
+        return;
+    const Color color(0.0f, 1.0f, 1.0f);
+    const ObstacleFootprint footprint = GetFootprint();
+    const Vector3& half = footprint.halfSize_;
+    if (shape_ == OBSTACLE_CYLINDER)
+    {
+        debug->AddCylinder(node_->GetWorldPosition(), half.x_, half.y_ * 2.0f, color, depthTest);
+        return;
+    }
+    const Matrix3x4 local(footprint.position_, Quaternion(footprint.yaw_, Vector3::UP), 1.0f);
+    Node* meshNode = ownerMesh_ ? ownerMesh_->GetNode() : nullptr;
+    debug->AddBoundingBox(BoundingBox({-half.x_, 0.0f, -half.z_}, {half.x_, half.y_ * 2.0f, half.z_}),
+        meshNode ? meshNode->GetWorldTransform() * local : local, color, depthTest);
 }
 
 void Obstacle::DrawDebugGeometry(bool depthTest)

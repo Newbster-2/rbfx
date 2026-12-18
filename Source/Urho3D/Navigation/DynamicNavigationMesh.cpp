@@ -328,8 +328,11 @@ ea::vector<unsigned char> DynamicNavigationMesh::GetTileData(const IntVector2& t
 bool DynamicNavigationMesh::IsObstacleInTile(Obstacle* obstacle, const IntVector2& tileIndex) const
 {
     const BoundingBox tileBoundingBox = GetTileBoundingBoxColumn(tileIndex);
-    const Vector3 obstaclePosition = obstacle->GetMeshPosition();
-    return tileBoundingBox.DistanceToPoint(obstaclePosition) < obstacle->GetRadius();
+    const ObstacleFootprint footprint = obstacle->GetFootprint();
+    const Vector3& half = footprint.halfSize_;
+    const float radius =
+        obstacle->GetShape() == OBSTACLE_CYLINDER ? half.x_ : Vector2(half.x_, half.z_).Length();  // a box's corners
+    return tileBoundingBox.DistanceToPoint(footprint.position_) < radius;
 }
 
 bool DynamicNavigationMesh::AddTile(const ea::vector<unsigned char>& tileData)
@@ -862,12 +865,33 @@ void DynamicNavigationMesh::ProcessObstacleUpdate(ObstacleUpdate& update)
     Obstacle* obstacle = update.obstacle_;
     if (!update.removed_ && obstacle)
     {
-        const Vector3 position = obstacle->GetMeshPosition();
-        obstacle->meshPosition_ = position;
+        const ObstacleFootprint footprint = obstacle->GetFootprint();
+        obstacle->footprint_ = footprint;
+        const Vector3& position = footprint.position_;
+        const Vector3& half = footprint.halfSize_;
 
-        dtObstacleRef refHolder;
-        if (dtStatusFailed(
-                tileCache_->addObstacle(position.Data(), obstacle->GetRadius(), obstacle->GetHeight(), &refHolder)))
+        dtObstacleRef refHolder{};
+        dtStatus status{};
+        switch (obstacle->GetShape())
+        {
+        case OBSTACLE_BOX:
+        {
+            const Vector3 boxMin = position - Vector3(half.x_, 0.0f, half.z_);
+            const Vector3 boxMax = position + Vector3(half.x_, half.y_ * 2.0f, half.z_);
+            status = tileCache_->addBoxObstacle(boxMin.Data(), boxMax.Data(), &refHolder);
+            break;
+        }
+        case OBSTACLE_ORIENTED_BOX:
+        {
+            const Vector3 center = position + Vector3(0.0f, half.y_, 0.0f);
+            status = tileCache_->addBoxObstacle(center.Data(), half.Data(), footprint.yaw_ * M_DEGTORAD, &refHolder);
+            break;
+        }
+        default:
+            status = tileCache_->addObstacle(position.Data(), half.x_, half.y_ * 2.0f, &refHolder);
+            break;
+        }
+        if (dtStatusFailed(status))
         {
             URHO3D_LOGERROR("Failed to add obstacle");
             return;

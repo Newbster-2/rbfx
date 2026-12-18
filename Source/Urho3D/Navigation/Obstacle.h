@@ -13,7 +13,30 @@ namespace Urho3D
 
 class DynamicNavigationMesh;
 
-/// Obstacle for dynamic navigation mesh.
+/// What an obstacle cuts out of the mesh. Every shape stands on its node and goes up from it.
+enum ObstacleShape
+{
+    /// Radius and Height. Turning never changes it: for what spins or tumbles.
+    OBSTACLE_CYLINDER = 0,
+    /// Size, along the axes of the mesh's space: for what never turns.
+    OBSTACLE_BOX,
+    /// Size, turned by the node's yaw in the mesh's space. Updated when it turns, too.
+    OBSTACLE_ORIENTED_BOX,
+};
+
+/// What an obstacle cuts out, in its mesh's space: scaled by its node, grown by the mesh's agent radius.
+struct ObstacleFootprint
+{
+    /// Bottom center.
+    Vector3 position_;
+    /// Half extents. A cylinder's radius is x and z.
+    Vector3 halfSize_;
+    /// Turn around the Y axis in degrees. Always 0 but for an oriented box.
+    float yaw_{};
+};
+
+/// Obstacle for dynamic navigation mesh. Its dimensions are the object's own: the node's scale applies to them, and the
+/// mesh's agent radius is added around them.
 class URHO3D_API Obstacle : public Component
 {
     URHO3D_OBJECT(Obstacle, Component);
@@ -33,19 +56,35 @@ public:
     /// Update the owning mesh when enabled status has changed.
     void OnSetEnabled() override;
 
-    /// Get the height of this obstacle.
+    /// Get the shape of this obstacle.
+    /// @property
+    ObstacleShape GetShape() const { return shape_; }
+
+    /// Set the shape of this obstacle.
+    /// @property
+    void SetShape(ObstacleShape shape);
+
+    /// Get the size of this obstacle (boxes).
+    /// @property
+    const Vector3& GetSize() const { return size_; }
+
+    /// Set the size of this obstacle (boxes).
+    /// @property
+    void SetSize(const Vector3& size);
+
+    /// Get the height of this obstacle (cylinder).
     /// @property
     float GetHeight() const { return height_; }
 
-    /// Set the height of this obstacle.
+    /// Set the height of this obstacle (cylinder).
     /// @property
     void SetHeight(float newHeight);
 
-    /// Get the blocking radius of this obstacle.
+    /// Get the radius of this obstacle (cylinder).
     /// @property
     float GetRadius() const { return radius_; }
 
-    /// Set the blocking radius of this obstacle.
+    /// Set the radius of this obstacle (cylinder).
     /// @property
     void SetRadius(float newRadius);
 
@@ -69,21 +108,27 @@ protected:
     void HandleNavigationTileAdded(StringHash eventType, VariantMap& eventData);
     /// Join `mesh` (null: none), leaving the one before. A mesh made after its obstacles calls it for them.
     void JoinMesh(DynamicNavigationMesh* mesh);
-    /// Position in the owner mesh's space: a mesh on a moving node keeps its tiles in its own space.
-    Vector3 GetMeshPosition() const;
+    /// What it cuts out now, in the owner mesh's space: a mesh on a moving node keeps its tiles in its own space.
+    ObstacleFootprint GetFootprint() const;
+    /// Tell the owner mesh that a dimension changed.
+    void UpdateOwnerMesh();
 
 private:
-    /// Radius of this obstacle.
+    /// Shape of this obstacle.
+    ObstacleShape shape_{OBSTACLE_CYLINDER};
+    /// Size of this obstacle (boxes).
+    Vector3 size_{Vector3::ONE};
+    /// Radius of this obstacle (cylinder).
     float radius_;
-    /// Height of this obstacle, extends 1/2 height below and 1/2 height above the owning node's position.
+    /// Height of this obstacle (cylinder), up from the owning node's position.
     float height_;
 
     /// Id received from tile cache.
     unsigned obstacleId_;
     /// Pointer to the navigation mesh we belong to.
     WeakPtr<DynamicNavigationMesh> ownerMesh_;
-    /// Mesh-space position the tile cache last got: a move of the mesh's own node (a frame) changes nothing.
-    Vector3 meshPosition_;
+    /// What the tile cache last got: a move of the mesh's own node (a frame) changes nothing.
+    ObstacleFootprint footprint_;
 };
 
 }

@@ -264,10 +264,10 @@ void CrowdNavigation::CreateMushroom(const Vector3& pos)
     mushroomObject->SetMaterial(cache->GetResource<Material>("Materials/Mushroom.xml"));
     mushroomObject->SetCastShadows(true);
 
-    // Create the navigation Obstacle component and set its height & radius proportional to scale
+    // Create the navigation Obstacle component and set its height & radius (the node's scale applies)
     auto* obstacle = mushroomNode->CreateComponent<Obstacle>();
-    obstacle->SetRadius(mushroomNode->GetScale().x_);
-    obstacle->SetHeight(mushroomNode->GetScale().y_);
+    obstacle->SetRadius(1.0f);
+    obstacle->SetHeight(1.0f);
 }
 
 void CrowdNavigation::CreateBoxOffMeshConnections(DynamicNavigationMesh* navMesh, Node* boxGroup)
