@@ -290,26 +290,25 @@ bool DynamicNavigationMesh::AllocateMesh(unsigned maxTiles)
         return false;
     }
 
-    // No need to scan for obstacles here because there are no tiles yet
+    // Obstacles may predate the mesh: they join now and are applied as tiles are added (Obstacle::HandleNavigationTileAdded)
+    JoinObstacles();
     return true;
+}
+
+void DynamicNavigationMesh::JoinObstacles()
+{
+    // Only those below this mesh's node whose nearest mesh is this one: a mesh on a nested node (a frame) keeps its own.
+    ea::vector<Node*> nodes;
+    node_->GetChildrenWithComponent<Obstacle>(nodes, true);
+    for (Node* node : nodes)
+        if (node->FindComponent<DynamicNavigationMesh>(ComponentSearchFlag::ParentRecursive) == this)
+            node->GetComponent<Obstacle>()->JoinMesh(this);
 }
 
 bool DynamicNavigationMesh::RebuildMesh()
 {
-    if (!NavigationMesh::RebuildMesh())
-        return false;
-
-    // Scan for obstacles to insert into us
-    ea::vector<Node*> obstacles;
-    GetScene()->GetChildrenWithComponent<Obstacle>(obstacles, true);
-    for (unsigned i = 0; i < obstacles.size(); ++i)
-    {
-        auto* obs = obstacles[i]->GetComponent<Obstacle>();
-        if (obs && obs->IsEnabledEffective())
-            AddObstacle(obs);
-    }
-
-    return true;
+    // AllocateMesh joins the obstacles.
+    return NavigationMesh::RebuildMesh();
 }
 
 ea::vector<unsigned char> DynamicNavigationMesh::GetTileData(const IntVector2& tileIndex) const
@@ -329,7 +328,7 @@ ea::vector<unsigned char> DynamicNavigationMesh::GetTileData(const IntVector2& t
 bool DynamicNavigationMesh::IsObstacleInTile(Obstacle* obstacle, const IntVector2& tileIndex) const
 {
     const BoundingBox tileBoundingBox = GetTileBoundingBoxColumn(tileIndex);
-    const Vector3 obstaclePosition = obstacle->GetNode()->GetWorldPosition();
+    const Vector3 obstaclePosition = obstacle->GetMeshPosition();
     return tileBoundingBox.DistanceToPoint(obstaclePosition) < obstacle->GetRadius();
 }
 
@@ -863,7 +862,8 @@ void DynamicNavigationMesh::ProcessObstacleUpdate(ObstacleUpdate& update)
     Obstacle* obstacle = update.obstacle_;
     if (!update.removed_ && obstacle)
     {
-        const Vector3 position = obstacle->GetNode()->GetWorldPosition();
+        const Vector3 position = obstacle->GetMeshPosition();
+        obstacle->meshPosition_ = position;
 
         dtObstacleRef refHolder;
         if (dtStatusFailed(

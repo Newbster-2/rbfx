@@ -67,6 +67,10 @@ protected:
     void OnMarkedDirty(Node* node) override;
     /// Handle navigation mesh tile added.
     void HandleNavigationTileAdded(StringHash eventType, VariantMap& eventData);
+    /// Join `mesh` (null: none), leaving the one before. A mesh made after its obstacles calls it for them.
+    void JoinMesh(DynamicNavigationMesh* mesh);
+    /// Position in the owner mesh's space: a mesh on a moving node keeps its tiles in its own space.
+    Vector3 GetMeshPosition() const;
 
 private:
     /// Radius of this obstacle.
@@ -78,6 +82,8 @@ private:
     unsigned obstacleId_;
     /// Pointer to the navigation mesh we belong to.
     WeakPtr<DynamicNavigationMesh> ownerMesh_;
+    /// Mesh-space position the tile cache last got: a move of the mesh's own node (a frame) changes nothing.
+    Vector3 meshPosition_;
 };
 
 }

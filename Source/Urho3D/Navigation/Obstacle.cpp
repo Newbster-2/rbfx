@@ -80,14 +80,7 @@ void Obstacle::OnSceneSet(Scene* previousScene, Scene* scene)
             URHO3D_LOGWARNING(GetTypeName() + " should not be created to the root scene node");
             return;
         }
-        if (!ownerMesh_)
-            ownerMesh_ = node_->FindComponent<DynamicNavigationMesh>(ComponentSearchFlag::ParentRecursive);
-        if (ownerMesh_)
-        {
-            if (IsEnabledEffective())
-                ownerMesh_->AddObstacle(this);
-            SubscribeToEvent(ownerMesh_, E_NAVIGATION_TILE_ADDED, URHO3D_HANDLER(Obstacle, HandleNavigationTileAdded));
-        }
+        JoinMesh(ownerMesh_ ? ownerMesh_.Get() : node_->FindComponent<DynamicNavigationMesh>(ComponentSearchFlag::ParentRecursive));
     }
     else
     {
@@ -101,22 +94,53 @@ void Obstacle::OnSceneSet(Scene* previousScene, Scene* scene)
 
 void Obstacle::OnMarkedDirty(Node* node)
 {
-    if (IsEnabledEffective() && ownerMesh_)
+    if (!IsEnabledEffective())
+        return;
+    Scene* scene = GetScene();
+    /// \hack If scene already unassigned, or if it's being destroyed, do nothing
+    if (!scene || scene->Refs() == 0)
+        return;
+
+    // If within threaded update, update later
+    if (scene->IsThreadedUpdate())
     {
-        Scene* scene = GetScene();
-        /// \hack If scene already unassigned, or if it's being destroyed, do nothing
-        if (!scene || scene->Refs() == 0)
-            return;
-
-        // If within threaded update, update later
-        if (scene->IsThreadedUpdate())
-        {
-            scene->DelayedMarkedDirty(this);
-            return;
-        }
-
-        ownerMesh_->ObstacleChanged(this);
+        scene->DelayedMarkedDirty(this);
+        return;
     }
+
+    // Moved under another mesh's node (cargo into a frame with a mesh of its own, or out of it): join that one.
+    auto* nearest = node_->FindComponent<DynamicNavigationMesh>(ComponentSearchFlag::ParentRecursive);
+    if (nearest != ownerMesh_)
+    {
+        JoinMesh(nearest);
+        return;
+    }
+    // Moved with its mesh's node (a frame): the same place in the mesh, nothing to update.
+    if (!ownerMesh_ || (GetMeshPosition() - meshPosition_).LengthSquared() < 0.05f * 0.05f)
+        return;
+    ownerMesh_->ObstacleChanged(this);
+}
+
+void Obstacle::JoinMesh(DynamicNavigationMesh* mesh)
+{
+    if (ownerMesh_ && ownerMesh_ != mesh)
+    {
+        ownerMesh_->RemoveObstacle(this);  // an add still queued there too
+        UnsubscribeFromEvent(ownerMesh_, E_NAVIGATION_TILE_ADDED);
+    }
+    ownerMesh_ = mesh;
+    if (!mesh)
+        return;
+    if (IsEnabledEffective())
+        mesh->AddObstacle(this);
+    SubscribeToEvent(mesh, E_NAVIGATION_TILE_ADDED, URHO3D_HANDLER(Obstacle, HandleNavigationTileAdded));
+}
+
+Vector3 Obstacle::GetMeshPosition() const
+{
+    const Vector3 world = node_->GetWorldPosition();
+    Node* meshNode = ownerMesh_ ? ownerMesh_->GetNode() : nullptr;
+    return meshNode ? meshNode->GetWorldTransform().Inverse() * world : world;
 }
 
 void Obstacle::HandleNavigationTileAdded(StringHash eventType, VariantMap& eventData)

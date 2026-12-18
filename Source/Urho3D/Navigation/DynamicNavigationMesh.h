@@ -124,6 +124,8 @@ protected:
     void ObstacleChanged(Obstacle* obstacle);
     /// Used by Obstacle class to remove itself from the tile cache.
     void RemoveObstacle(Obstacle* obstacle);
+    /// Join the obstacles below this node whose nearest mesh is this one (they may have been made before it).
+    void JoinObstacles();
     /// Process Obstacle update. Tile cache should have sufficient space.
     void ProcessObstacleUpdate(ObstacleUpdate& update);
 
