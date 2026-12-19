@@ -87,6 +87,8 @@ struct URHO3D_API NavBuildData : public NonCopyable
     float agentHeight_{};
     /// Navigation agent radius.
     float agentRadius_{};
+    /// Radius of wide agents in cells, 0 to mark nothing.
+    int narrowRadius_{};
     /// Navigation agent max vertical climb.
     float agentMaxClimb_{};
     /// Maximum number of links per portal when creating nav mesh tiles.

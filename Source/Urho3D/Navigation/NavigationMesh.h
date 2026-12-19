@@ -65,6 +65,10 @@ public:
     static constexpr int DefaultMaxTiles = 256;
     /// Maximum number of layers in the single tile.
     static constexpr unsigned MaxLayers = 255;
+    /// Area ID of the floor closer to an edge than the narrow radius.
+    static constexpr unsigned char NarrowAreaId = 62;
+    /// Extra flag of polygons with that area, see GetWideQueryFilter.
+    static constexpr unsigned short NarrowPolyFlag = 0x40;
     /// Callback invoked when tile async build is completed, both success and failure.
     using OnAsyncTileBuildCompleted = ea::function<void(const IntVector2& tileIndex, bool success)>;
 
@@ -98,6 +102,10 @@ public:
     /// Set navigation agent radius.
     /// @property
     void SetAgentRadius(float radius);
+    /// Set the radius of wide agents (vehicles). Floor closer than this to a wall or a ledge gets NarrowAreaId.
+    /// Nothing is marked if it is not above the agent radius. Floor within NavArea keeps the ID of the area.
+    /// @property
+    void SetNarrowRadius(float radius);
     /// Set navigation agent max vertical climb.
     /// @property
     void SetAgentMaxClimb(float maxClimb);
@@ -231,6 +239,14 @@ public:
     /// Return navigation agent radius.
     /// @property
     float GetAgentRadius() const { return agentRadius_; }
+
+    /// Return the radius of wide agents.
+    /// @property
+    float GetNarrowRadius() const { return narrowRadius_; }
+
+    /// Return the filter for queries of wide agents: the default one without narrow floor.
+    /// @nobind
+    const dtQueryFilter* GetWideQueryFilter() const { return wideQueryFilter_.get(); }
 
     /// Return navigation agent max vertical climb.
     /// @property
@@ -390,6 +406,8 @@ protected:
     dtNavMeshQuery* navMeshQuery_;
     /// Detour navigation mesh query filter.
     ea::unique_ptr<dtQueryFilter> queryFilter_;
+    /// Query filter for wide agents.
+    ea::unique_ptr<dtQueryFilter> wideQueryFilter_;
     /// Temporary data for finding a path.
     ea::unique_ptr<FindPathData> pathData_;
     /// Maximum number of tiles.
@@ -406,6 +424,8 @@ protected:
     float agentHeight_;
     /// Navigation agent radius.
     float agentRadius_;
+    /// Radius of wide agents, 0 to mark nothing.
+    float narrowRadius_{};
     /// Navigation agent max vertical climb.
     float agentMaxClimb_;
     /// Navigation agent max slope.

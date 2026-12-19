@@ -109,6 +109,7 @@ NavigationMesh::NavigationMesh(Context* context) :
     navMesh_(nullptr),
     navMeshQuery_(nullptr),
     queryFilter_(new dtQueryFilter()),
+    wideQueryFilter_(new dtQueryFilter()),
     pathData_(new FindPathData()),
     tileSize_(DEFAULT_TILE_SIZE),
     cellSize_(DEFAULT_CELL_SIZE),
@@ -130,6 +131,7 @@ NavigationMesh::NavigationMesh(Context* context) :
     drawOffMeshConnections_(false),
     drawNavAreas_(false)
 {
+    wideQueryFilter_->setExcludeFlags(NarrowPolyFlag);
 }
 
 NavigationMesh::~NavigationMesh()
@@ -152,6 +154,7 @@ void NavigationMesh::RegisterObject(Context* context)
     URHO3D_ACCESSOR_ATTRIBUTE("Mesh Height Range", GetHeightRange, SetHeightRange, Vector2, Vector2{}, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Agent Height", GetAgentHeight, SetAgentHeight, float, DEFAULT_AGENT_HEIGHT, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Agent Radius", GetAgentRadius, SetAgentRadius, float, DEFAULT_AGENT_RADIUS, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Narrow Radius", GetNarrowRadius, SetNarrowRadius, float, 0.0f, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Agent Max Climb", GetAgentMaxClimb, SetAgentMaxClimb, float, DEFAULT_AGENT_MAX_CLIMB, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Agent Max Slope", GetAgentMaxSlope, SetAgentMaxSlope, float, DEFAULT_AGENT_MAX_SLOPE, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Region Min Size", GetRegionMinSize, SetRegionMinSize, float, DEFAULT_REGION_MIN_SIZE, AM_DEFAULT);
@@ -177,6 +180,7 @@ void NavigationMesh::DrawDebugTileGeometry(DebugRenderer* debug, bool depthTest,
     static const Color polygonEdgeColor = 0x7fffff00_argb;
     static const Color polygonLinkColor = 0x7f00ff00_argb;
     static const Color polygonBadLinkColor = 0x7fff0000_argb;
+    static const Color polygonNarrowColor = 0x5fff8000_argb;
 
     if (tileIndex >= navMesh_->getMaxTiles())
         return;
@@ -198,6 +202,13 @@ void NavigationMesh::DrawDebugTileGeometry(DebugRenderer* debug, bool depthTest,
             const Vector3& firstVertex = polyVertices[i];
             const Vector3& secondVertex = polyVertices[(i + 1) % poly.vertCount];
             debug->AddLine(worldTransform * firstVertex, worldTransform * secondVertex, polygonEdgeColor, depthTest);
+        }
+
+        if (poly.getType() == DT_POLYTYPE_GROUND && poly.getArea() == NarrowAreaId)
+        {
+            for (unsigned i = 2; i < poly.vertCount; ++i)
+                debug->AddTriangle(worldTransform * polyVertices[0], worldTransform * polyVertices[i - 1],
+                    worldTransform * polyVertices[i], polygonNarrowColor, depthTest);
         }
 
         for (unsigned link = poly.firstLink; link != DT_NULL_LINK; link = tile.links[link].next)
@@ -293,6 +304,11 @@ void NavigationMesh::SetAgentHeight(float height)
 void NavigationMesh::SetAgentRadius(float radius)
 {
     agentRadius_ = Max(radius, M_EPSILON);
+}
+
+void NavigationMesh::SetNarrowRadius(float radius)
+{
+    narrowRadius_ = Max(radius, 0.0f);
 }
 
 void NavigationMesh::SetAgentMaxClimb(float maxClimb)
@@ -960,7 +976,10 @@ void NavigationMesh::DrawDebugGeometry(bool depthTest)
 void NavigationMesh::SetAreaCost(unsigned areaID, float cost)
 {
     if (queryFilter_)
+    {
         queryFilter_->setAreaCost((int)areaID, cost);
+        wideQueryFilter_->setAreaCost((int)areaID, cost);
+    }
 }
 
 float NavigationMesh::GetAreaCost(unsigned areaID) const
@@ -1411,7 +1430,10 @@ void NavigationMesh::InitializeBuildData(
     cfg.mergeRegionArea = (int)sqrtf(regionMergeSize_);
     cfg.maxVertsPerPoly = 6;
     cfg.tileSize = tileSize_;
-    cfg.borderSize = cfg.walkableRadius + 3; // Add padding
+    build.narrowRadius_ = Min(CeilToInt(narrowRadius_ / cfg.cs), 127); // Limit of rcErodeWalkableArea
+    if (build.narrowRadius_ <= cfg.walkableRadius)
+        build.narrowRadius_ = 0;
+    cfg.borderSize = Max(cfg.walkableRadius, build.narrowRadius_) + 3; // Add padding
     cfg.width = cfg.tileSize + cfg.borderSize * 2;
     cfg.height = cfg.tileSize + cfg.borderSize * 2;
     cfg.detailSampleDist = detailSampleDistance_ < 0.9f ? 0.0f : cellSize_ * detailSampleDistance_;
@@ -1468,7 +1490,23 @@ bool NavigationMesh::BuildCompactHeightField(NavBuildData& build)
         URHO3D_LOGERROR("Could not build compact heightfield");
         return false;
     }
-    if (!rcErodeWalkableArea(build.ctx_, cfg.walkableRadius, *build.compactHeightField_))
+
+    // Find what is left for wide agents, on a copy of the areas
+    rcCompactHeightfield& field = *build.compactHeightField_;
+    ea::vector<unsigned char> wideAreas;
+    if (build.narrowRadius_ > 0)
+    {
+        const ea::vector<unsigned char> areas(field.areas, field.areas + field.spanCount);
+        if (!rcErodeWalkableArea(build.ctx_, build.narrowRadius_, field))
+        {
+            URHO3D_LOGERROR("Could not erode compact heightfield");
+            return false;
+        }
+        wideAreas.assign(field.areas, field.areas + field.spanCount);
+        ea::copy(areas.begin(), areas.end(), field.areas);
+    }
+
+    if (!rcErodeWalkableArea(build.ctx_, cfg.walkableRadius, field))
     {
         URHO3D_LOGERROR("Could not erode compact heightfield");
         return false;
@@ -1478,6 +1516,13 @@ bool NavigationMesh::BuildCompactHeightField(NavBuildData& build)
     for (unsigned i = 0; i < build.navAreas_.size(); ++i)
         rcMarkBoxArea(build.ctx_, &build.navAreas_[i].bounds_.min_.x_, &build.navAreas_[i].bounds_.max_.x_,
             build.navAreas_[i].areaID_, *build.compactHeightField_);
+
+    // Mark floor too narrow for wide agents
+    for (unsigned i = 0; i < wideAreas.size(); ++i)
+    {
+        if (field.areas[i] == RC_WALKABLE_AREA && wideAreas[i] == RC_NULL_AREA)
+            field.areas[i] = NarrowAreaId;
+    }
 
     if (build.partitionType_ == NAVMESH_PARTITION_WATERSHED)
     {
@@ -1553,7 +1598,7 @@ bool NavigationMesh::BuildSimpleTileData(SimpleNavBuildData& build)
     for (int i = 0; i < build.polyMesh_->npolys; ++i)
     {
         if (build.polyMesh_->areas[i] != RC_NULL_AREA)
-            build.polyMesh_->flags[i] = 0x1;
+            build.polyMesh_->flags[i] = build.polyMesh_->areas[i] == NarrowAreaId ? 0x1 | NarrowPolyFlag : 0x1;
     }
 
     dtNavMeshCreateParams params{};

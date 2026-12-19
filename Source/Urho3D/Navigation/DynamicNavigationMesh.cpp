@@ -82,11 +82,14 @@ struct MeshProcess : public dtTileCacheMeshProcess
         params->portalLinksCount = owner_->GetMaxPortalLinks();
 
         // Update poly flags from areas.
-        // \todo Assignment of flags from areas?
         for (int i = 0; i < params->polyCount; ++i)
         {
             if (polyAreas[i] != RC_NULL_AREA)
+            {
                 polyFlags[i] = RC_WALKABLE_AREA;
+                if (polyAreas[i] == NavigationMesh::NarrowAreaId)
+                    polyFlags[i] |= NavigationMesh::NarrowPolyFlag;
+            }
         }
 
         BoundingBox bounds;
