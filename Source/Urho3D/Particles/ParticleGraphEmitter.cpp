@@ -47,6 +47,10 @@ void ParticleGraphEmitter::OnSetEnabled()
             SubscribeToEvent(scene, E_SCENEPOSTUPDATE, URHO3D_HANDLER(ParticleGraphEmitter, HandleScenePostUpdate));
         else
             UnsubscribeFromEvent(scene, E_SCENEPOSTUPDATE);
+
+        // The layers draw from nodes of their own: without this the last frame stays on screen, frozen.
+        for (auto& layer : layers_)
+            layer.OnSceneSet(IsEnabledEffective() ? scene : nullptr);
     }
 }
 
@@ -184,7 +188,7 @@ void ParticleGraphEmitter::OnSceneSet(Scene* previousScene, Scene* scene)
 
     for (unsigned i = 0; i < layers_.size(); ++i)
     {
-            layers_[i].OnSceneSet(scene);
+            layers_[i].OnSceneSet(IsEnabledEffective() ? scene : nullptr);
     }
 }
 
