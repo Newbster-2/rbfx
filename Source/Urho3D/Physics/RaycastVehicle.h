@@ -20,8 +20,8 @@ class URHO3D_API RaycastVehicle : public LogicComponent
     URHO3D_OBJECT(RaycastVehicle, LogicComponent);
 
 public:
-    constexpr static float DefaultBrakingForce = 50.0f;
-    constexpr static float DefaultEngineForce = 2500.0f;
+    constexpr static float DefaultFullGripSlope = 40.0f;
+    constexpr static float DefaultNoGripSlope = 60.0f;
 
     /// Construct.
     explicit RaycastVehicle(Urho3D::Context* context);
@@ -47,18 +47,19 @@ public:
     /// Get wheel.
     RaycastVehicleWheel* GetWheel(unsigned index) const;
 
-    /// Get maximum linear momentum supplied by engine to RigidBody.
-    float GetEngineForce() const { return engineForce_; }
-    /// Set maximum linear momentum supplied by engine to RigidBody.
-    void SetEngineForce(float engineForce) { engineForce_ = engineForce; }
+    /// Get the steepest slope in degrees on which wheels have all of their grip.
+    float GetFullGripSlope() const;
+    /// Set the steepest slope in degrees on which wheels have all of their grip.
+    void SetFullGripSlope(float degrees);
 
-    /// Get rotational momentum preventing (dampening) wheels rotation.
-    float GetBrakingForce() const { return brakingForce_; }
-    /// Set rotational momentum preventing (dampening) wheels rotation.
-    void SetBrakingForce(float brakingForce) { brakingForce_ = brakingForce; }
+    /// Get the slope in degrees from which wheels have no grip at all.
+    float GetNoGripSlope() const;
+    /// Set the slope in degrees from which wheels have no grip at all.
+    void SetNoGripSlope(float degrees);
 
-    /// Update input values for wheels.
-    void UpdateInput(float steering, float engineForceFactor, float brakingForceFactor);
+    /// Update input values for wheels: steering in radians, acceleration (negative: backwards) and braking in m/s^2 for the
+    /// vehicle's mass, split over the wheels by their factors. The handbrake locks the wheels that have one.
+    void UpdateInput(float steering, float acceleration, float braking, bool handbrake = false);
 
     /// Reset all suspension.
     void ResetSuspension();
@@ -144,10 +145,6 @@ private:
     float inAirRPM_;
     /// Side slip speed threshold.
     float maxSideSlipSpeed_;
-    /// Rotational momentum preventing (dampening) wheels rotation
-    float brakingForce_{DefaultBrakingForce};
-    /// Maximum linear momentum supplied by engine to RigidBody
-    float engineForce_{DefaultEngineForce};
 
     /// Internal flag whether has simulated at least once.
     mutable bool hasSimulated_{};

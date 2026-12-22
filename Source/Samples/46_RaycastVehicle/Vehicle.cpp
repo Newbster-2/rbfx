@@ -44,7 +44,7 @@ Vehicle2::Vehicle2(Urho3D::Context* context)
     suspensionStiffness_ = 14.0f;
     suspensionDamping_ = 2.0f;
     suspensionCompression_ = 4.0f;
-    wheelFriction_ = 1000.0f;
+    wheelFriction_ = 1.2f;
     rollInfluence_ = 0.12f;
     emittersCreated = false;
 }
@@ -120,7 +120,7 @@ void Vehicle2::Init()
         wheel->SetSuspensionStiffness(suspensionStiffness_);
         wheel->SetDampingRelaxation(suspensionDamping_);
         wheel->SetDampingCompression(suspensionCompression_);
-        wheel->SetFrictionSlip(wheelFriction_);
+        wheel->SetGrip(wheelFriction_);
         wheel->SetRollInfluence(rollInfluence_);
         wheelNode->SetScale(Vector3(1.0f, 0.65f, 1.0f));
         auto* pWheel = wheelNode->CreateComponent<StaticModel>();
@@ -200,7 +200,7 @@ void Vehicle2::FixedUpdate(float timeStep)
     }
     // apply forces
 
-    vehicle->UpdateInput(steering_, accelerator, brakingForce);
+    vehicle->UpdateInput(steering_, accelerator * 6.0f, brakingForce * 10.0f);
 }
 
 void Vehicle2::PostUpdate(float timeStep)
@@ -216,7 +216,7 @@ void Vehicle2::PostUpdate(float timeStep)
         auto* wheel = vehicle->GetWheel(i);
         auto* particleEmitter = emitter->GetComponent<ParticleEmitter>();
         if (wheel->IsInContact()
-            && (wheel->GetSkidInfoCumulative() < 0.9f || wheel->GetBrakeValue() > 2.0f ||
+            && (wheel->GetSkidInfoCumulative() < 0.9f || wheel->GetBrakeValue() > 0.0f ||
             planeAccel > 15.0f))
         {
             particleEmitterNodeList_[i]->SetWorldPosition(wheel->GetContactPosition());

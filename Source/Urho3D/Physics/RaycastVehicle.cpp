@@ -53,8 +53,10 @@ const IntVector3 RaycastVehicle::FORWARD_UP_RIGHT(2, 1, 0);
 namespace
 {
 
-/// The original does not pass the roll influence of the wheel component to Bullet, so this default is always in effect.
-constexpr float ROLL_INFLUENCE = 0.1f;
+/// What a spinning wheel weighs, as a share of the vehicle: how fast it spins up and catches the ground again.
+constexpr float WHEEL_SPIN_MASS = 0.02f;
+/// Fastest a wheel's surface outruns the ground, m/s.
+constexpr float MAX_WHEEL_SPIN = 10.0f;
 
 /// Ray filter: ignore the chassis and sensors. Layers and masks match the default ray filter of Bullet.
 class WheelRayFilter : public JPH::BodyFilter
@@ -117,6 +119,8 @@ struct RaycastWheelData
     float suspensionForce_{};
     float rotation_{};
     float deltaRotation_{};
+    /// How much faster than the ground the wheel's surface moves, m/s: not zero while the engine spins it.
+    float spin_{};
 
     Vector3 position_;
     Matrix3 basis_;
@@ -261,100 +265,108 @@ struct RaycastVehicleData
                 const float force =
                     wheel.GetSuspensionStiffness() * lengthDiff * data.clippedInvContactDotSuspension_
                     - damping * data.suspensionRelativeVelocity_;
-                data.suspensionForce_ = Max(force * mass, 0.0f);
+                data.suspensionForce_ = Clamp(force * mass, 0.0f, wheel.GetMaxSuspensionForce());
             }
 
-            const float force = Min(data.suspensionForce_, wheel.GetMaxSuspensionForce());
-            ApplyImpulseAt(chassis, data.contactNormal_ * force * timeStep, data.contactPoint_);
+            ApplyImpulseAt(chassis, data.contactNormal_ * data.suspensionForce_ * timeStep, data.contactPoint_);
         }
     }
 
+    /// Not Bullet's. Each wheel holds against its slip, the motion of its contact over the ground: sideways while it rolls,
+    /// all of it once braked or locked. It holds up to its grip times its load; past the slide speed only the slide grip is
+    /// left. Engine force over that spins the wheel, which takes its share of the hold from the sideways one.
     /// The ground is a fixed body, as in btRaycastVehicle: it receives no impulse.
-    void ApplyFriction(JPH::Body& chassis, const IntVector3& coordinateSystem, float timeStep)
+    void ApplyFriction(JPH::Body& chassis, const RigidBody& hull, const Vector3& gravity,
+        const IntVector3& coordinateSystem, float timeStep)
     {
-        struct Friction
-        {
-            Vector3 axle_;
-            Vector3 forward_;
-            float sideImpulse_{};
-            float forwardImpulse_{};
-            float skid_{1.0f};
-        };
-        ea::vector<Friction> friction(wheels_.size());
-
         const auto numWheelsOnGround = ea::count_if(
             wheels_.begin(), wheels_.end(), [](const RaycastWheelData& data) { return data.isInContact_; });
 
-        bool sliding = false;
+        const Vector3 center = ToVector3(chassis.GetCenterOfMassPosition());
+        const Vector3 chassisUp = ToQuaternion(chassis.GetRotation()).RotationMatrix().Column(coordinateSystem.y_);
+        const float spinMass = hull.GetMass() * WHEEL_SPIN_MASS;
+
+        // All from the same state, then applied: the order of the wheels must not matter
+        struct Hold
+        {
+            Vector3 impulse_;
+            Vector3 point_;
+        };
+        ea::vector<Hold> holds(wheels_.size());
         for (unsigned i = 0; i < wheels_.size(); ++i)
         {
-            const RaycastWheelData& data = wheels_[i];
-            if (!data.isInContact_)
-                continue;
-
-            Friction& item = friction[i];
-            const Vector3& normal = data.contactNormal_;
-            const Vector3 axle = -data.basis_.Column(coordinateSystem.x_);
-            item.axle_ = (axle - normal * axle.DotProduct(normal)).Normalized();
-            item.forward_ = normal.CrossProduct(item.axle_).Normalized();
-
-            const Vector3 velocity = PointVelocity(chassis, data.contactPoint_);
-            item.sideImpulse_ = -0.2f * item.axle_.DotProduct(velocity)
-                / ImpulseDenominator(chassis, data.contactPoint_, item.axle_);
-
+            RaycastWheelData& data = wheels_[i];
             const RaycastVehicleWheel& wheel = *data.wheel_;
-            if (wheel.GetEngineForce() != 0.0f)
+            if (!data.isInContact_)
             {
-                item.forwardImpulse_ = wheel.GetEngineForce() * timeStep;
+                data.spin_ = 0.0f;
+                continue;
+            }
+
+            const Vector3& normal = data.contactNormal_;
+            const Vector3 wheelAxle = -data.basis_.Column(coordinateSystem.x_);
+            const Vector3 axle = (wheelAxle - normal * wheelAxle.DotProduct(normal)).Normalized();
+            const Vector3 forward = normal.CrossProduct(axle).Normalized();
+            const Vector3& point = data.contactPoint_;
+            const Vector3 hullPoint =
+                point - chassisUp * (chassisUp.DotProduct(point - center) * (1.0f - wheel.GetRollInfluence()));
+
+            // With what gravity adds in the next step: a parked vehicle would creep down a slope by it
+            const Vector3 velocity = PointVelocity(chassis, point) + gravity * timeStep;
+            const float sideSpeed = axle.DotProduct(velocity);
+            const float forwardSpeed = forward.DotProduct(velocity);
+            const float stop = -forwardSpeed / ImpulseDenominator(chassis, hullPoint, forward) / numWheelsOnGround;
+
+            float side = -sideSpeed / ImpulseDenominator(chassis, hullPoint, axle) / numWheelsOnGround;
+            float along = 0.0f;
+            float forwardSlip = 0.0f;
+            if (wheel.IsLocked())
+            {
+                along = stop;
+                forwardSlip = forwardSpeed;
+                data.spin_ = 0.0f;
             }
             else
             {
-                const float maxImpulse = wheel.GetBrakeValue();
-                const float impulse = -item.forward_.DotProduct(velocity)
-                    / ImpulseDenominator(chassis, data.contactPoint_, item.forward_) / numWheelsOnGround;
-                item.forwardImpulse_ = Max(Min(impulse, maxImpulse), -maxImpulse);
+                const float brake = wheel.GetBrakeValue() * timeStep;
+                along = wheel.GetEngineForce() * timeStep + data.spin_ * spinMass + Clamp(stop, -brake, brake);
+                forwardSlip = data.spin_;
             }
 
-            const float maxImpulse = data.suspensionForce_ * timeStep * wheel.GetFrictionSlip();
-            const float x = item.forwardImpulse_ * 0.5f;
-            const float y = item.sideImpulse_;
-            const float impulseSquared = x * x + y * y;
-            if (impulseSquared > maxImpulse * maxImpulse)
+            const float slip = Sqrt(sideSpeed * sideSpeed + forwardSlip * forwardSlip);
+            const float grip = slip > wheel.GetSlideSpeed() ? wheel.GetSlideGrip() : wheel.GetGrip();
+            const float limit = data.suspensionForce_ * timeStep * grip * GetSlopeGrip(normal, gravity);
+            const float wanted = Sqrt(along * along + side * side);
+            const float held = wanted > limit ? limit / wanted : 1.0f;
+            if (!wheel.IsLocked())
             {
-                sliding = true;
-                item.skid_ = maxImpulse / Sqrt(impulseSquared);
+                // What the ground didn't take of the engine's push (not of the brake's) turns the wheel
+                const float push = wheel.GetEngineForce() * timeStep + data.spin_ * spinMass;
+                data.spin_ = Clamp(push * (1.0f - held) / Max(spinMass, M_EPSILON), -MAX_WHEEL_SPIN, MAX_WHEEL_SPIN);
             }
+
+            holds[i] = {(forward * along + axle * side) * held, hullPoint};
         }
 
-        if (sliding)
-        {
-            for (Friction& item : friction)
-            {
-                if (item.sideImpulse_ != 0.0f && item.skid_ < 1.0f)
-                {
-                    item.forwardImpulse_ *= item.skid_;
-                    item.sideImpulse_ *= item.skid_;
-                }
-            }
-        }
-
-        const Vector3 chassisUp = ToQuaternion(chassis.GetRotation()).RotationMatrix().Column(coordinateSystem.y_);
         for (unsigned i = 0; i < wheels_.size(); ++i)
         {
-            const Friction& item = friction[i];
-            Vector3 point = wheels_[i].contactPoint_;
-            if (item.forwardImpulse_ != 0.0f)
-                ApplyImpulseAt(chassis, item.forward_ * item.forwardImpulse_, point);
-            if (item.sideImpulse_ != 0.0f)
-            {
-                const Vector3 relative = point - ToVector3(chassis.GetCenterOfMassPosition());
-                point -= chassisUp * (chassisUp.DotProduct(relative) * (1.0f - ROLL_INFLUENCE));
-                ApplyImpulseAt(chassis, item.axle_ * item.sideImpulse_, point);
-            }
+            if (wheels_[i].isInContact_)
+                ApplyImpulseAt(chassis, holds[i].impulse_, holds[i].point_);
         }
     }
 
-    /// Port of btRaycastVehicle::updateVehicle.
+    /// How much of its grip a wheel has on ground with this normal: all of it up to one slope, none from another.
+    float GetSlopeGrip(const Vector3& normal, const Vector3& gravity) const
+    {
+        if (gravity.LengthSquared() < M_EPSILON)
+            return 1.0f;
+        const float slope = normal.Angle(-gravity);
+        return slope <= fullGripSlope_ ? 1.0f
+            : slope >= noGripSlope_    ? 0.0f
+                                       : (noGripSlope_ - slope) / (noGripSlope_ - fullGripSlope_);
+    }
+
+    /// Port of btRaycastVehicle::updateVehicle, but for the friction.
     void UpdateVehicle(
         const JPH::PhysicsSystem& system, const RigidBody& hull, const IntVector3& coordinateSystem, float timeStep)
     {
@@ -374,7 +386,10 @@ struct RaycastVehicleData
         {
             // Not the inverse of the Jolt inverse mass, which is zero when all linear factors are zero
             ApplySuspension(chassis, hull.GetMass(), timeStep);
-            ApplyFriction(chassis, coordinateSystem, timeStep);
+            const Vector3 gravity = !hull.GetUseGravity() ? Vector3::ZERO
+                : hull.GetGravityOverride() != Vector3::ZERO ? hull.GetGravityOverride()
+                                                             : ToVector3(system.GetGravity());
+            ApplyFriction(chassis, hull, gravity, coordinateSystem, timeStep);
         }
 
         const Vector3 forward =
@@ -386,7 +401,8 @@ struct RaycastVehicleData
                 const Vector3 velocity = PointVelocity(chassis, data.hardPoint_);
                 const Vector3 groundForward =
                     forward - data.contactNormal_ * forward.DotProduct(data.contactNormal_);
-                data.deltaRotation_ = groundForward.DotProduct(velocity) * timeStep / Max(data.wheel_->GetRadius(), M_EPSILON);
+                data.deltaRotation_ = data.wheel_->IsLocked() ? 0.0f
+                    : (groundForward.DotProduct(velocity) + data.spin_) * timeStep / Max(data.wheel_->GetRadius(), M_EPSILON);
             }
             data.rotation_ += data.deltaRotation_;
             data.deltaRotation_ *= 0.99f;
@@ -396,6 +412,9 @@ struct RaycastVehicleData
     ea::vector<RaycastWheelData> wheels_;
     /// Collision layers the wheel rays meet.
     unsigned wheelMask_{M_MAX_UNSIGNED};
+    /// Degrees: wheels have all their grip up to the first, none from the second.
+    float fullGripSlope_{RaycastVehicle::DefaultFullGripSlope};
+    float noGripSlope_{RaycastVehicle::DefaultNoGripSlope};
 };
 
 RaycastVehicle::RaycastVehicle(Context* context) :
@@ -420,8 +439,8 @@ void RaycastVehicle::RegisterObject(Context* context)
     context->AddFactoryReflection<RaycastVehicle>(Category_Physics);
 
     URHO3D_ACCESSOR_ATTRIBUTE(
-        "Engine Force", GetEngineForce, SetEngineForce, float, DefaultEngineForce, AM_DEFAULT);
-    URHO3D_ACCESSOR_ATTRIBUTE("Braking Force", GetBrakingForce, SetBrakingForce, float, DefaultBrakingForce, AM_DEFAULT);
+        "Full Grip Slope", GetFullGripSlope, SetFullGripSlope, float, DefaultFullGripSlope, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("No Grip Slope", GetNoGripSlope, SetNoGripSlope, float, DefaultNoGripSlope, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Maximum side slip threshold", float, maxSideSlipSpeed_, 4.0f, AM_DEFAULT);
     URHO3D_ATTRIBUTE("RPM for wheel motors in air (0=calculate)", float, inAirRPM_, 0.0f, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Coordinate system", IntVector3, coordinateSystem_, RIGHT_UP_FORWARD, AM_DEFAULT);
@@ -464,15 +483,44 @@ float RaycastVehicle::GetMaxSideSlipSpeed() const
     return maxSideSlipSpeed_;
 }
 
-void RaycastVehicle::UpdateInput(float steering, float engineForceFactor, float brakingForceFactor)
+void RaycastVehicle::UpdateInput(float steering, float acceleration, float braking, bool handbrake)
 {
-    for (unsigned wheelIndex=0; wheelIndex<GetNumWheels(); ++wheelIndex)
+    const float mass = hullBody_ ? hullBody_->GetMass() : 0.0f;
+    float engineFactors = 0.0f;
+    float brakeFactors = 0.0f;
+    for (const RaycastWheelData& data : vehicleData_->wheels_)
     {
-        auto* wheel = GetWheel(wheelIndex);
-        wheel->SetSteeringValue(wheel->GetSteeringFactor() * steering);
-        wheel->SetEngineForce(wheel->GetEngineFactor() * engineForceFactor * engineForce_);
-        wheel->SetBrakeValue(wheel->GetBrakeFactor() * brakingForceFactor * brakingForce_);
+        engineFactors += data.wheel_->GetEngineFactor();
+        brakeFactors += data.wheel_->GetBrakeFactor();
     }
+    for (const RaycastWheelData& data : vehicleData_->wheels_)
+    {
+        RaycastVehicleWheel* wheel = data.wheel_;
+        wheel->SetSteeringValue(wheel->GetSteeringFactor() * steering);
+        wheel->SetEngineForce(engineFactors > 0.0f ? acceleration * mass * wheel->GetEngineFactor() / engineFactors : 0.0f);
+        wheel->SetBrakeValue(brakeFactors > 0.0f ? braking * mass * wheel->GetBrakeFactor() / brakeFactors : 0.0f);
+        wheel->SetLocked(handbrake && wheel->GetHandbrake());
+    }
+}
+
+void RaycastVehicle::SetFullGripSlope(float degrees)
+{
+    vehicleData_->fullGripSlope_ = degrees;
+}
+
+float RaycastVehicle::GetFullGripSlope() const
+{
+    return vehicleData_->fullGripSlope_;
+}
+
+void RaycastVehicle::SetNoGripSlope(float degrees)
+{
+    vehicleData_->noGripSlope_ = degrees;
+}
+
+float RaycastVehicle::GetNoGripSlope() const
+{
+    return vehicleData_->noGripSlope_;
 }
 
 void RaycastVehicle::SetWheelMask(unsigned mask)

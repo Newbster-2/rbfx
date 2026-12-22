@@ -28,7 +28,9 @@ public:
     static constexpr float DefaultSuspensionStiffness = 5.88f;
     static constexpr float DefaultSuspensionCompression = 0.83f;
     static constexpr float DefaultSuspensionDamping = 0.88f;
-    static constexpr float DefaultFrictionSlip = 10.5f;
+    static constexpr float DefaultGrip = 1.2f;
+    static constexpr float DefaultSlideGrip = 0.9f;
+    static constexpr float DefaultSlideSpeed = 2.0f;
     static constexpr float DefaultMaxSuspensionForce = 6000.f;
     static constexpr float DefaultSkidInfoCumulative = 1.0f;
     static constexpr float DefaultSideSlipSpeed = 0.0f;
@@ -85,19 +87,25 @@ public:
     /// Set steering value of particular wheel.
     void SetSteeringValue(float steeringValue);
 
-    /// Get brake value of particular wheel.
+    /// Get brake force of particular wheel, N.
     float GetBrakeValue() const;
-    /// Set brake value of particular wheel.
+    /// Set brake force of particular wheel, N.
     void SetBrakeValue(float value);
 
-    /// Get engine force.
+    /// Get engine force, N.
     float GetEngineForce() const;
-    /// Set engine force.
+    /// Set engine force, N.
     void SetEngineForce(float value);
+
+    /// Get whether the wheel is locked now: it doesn't turn.
+    bool IsLocked() const;
+    /// Set whether the wheel is locked now.
+    void SetLocked(bool locked);
 
     /// Get roll influence.
     float GetRollInfluence() const;
-    /// Set roll influence.
+    /// Set roll influence: how far down from the center of mass (0) to the ground (1) a wheel's hold acts on the hull. The
+    /// more, the more the vehicle leans in a bend and dives when braking, and the sooner it tips over.
     void SetRollInfluence(float value);
 
     /// Get wheel radius.
@@ -130,10 +138,25 @@ public:
     /// Set wheel damping relaxation.
     void SetDampingRelaxation(float relaxation);
 
-    /// Get friction slip.
-    float GetFrictionSlip() const;
-    /// Set friction slip.
-    void SetFrictionSlip(float slip);
+    /// Get grip.
+    float GetGrip() const;
+    /// Set grip: the most the wheel holds, as a multiple of the load on it.
+    void SetGrip(float grip);
+
+    /// Get slide grip.
+    float GetSlideGrip() const;
+    /// Set slide grip: the same while it slides.
+    void SetSlideGrip(float grip);
+
+    /// Get slide speed.
+    float GetSlideSpeed() const;
+    /// Set slide speed: m/s over the ground from which the wheel slides.
+    void SetSlideSpeed(float speed);
+
+    /// Get whether the vehicle's handbrake locks this wheel.
+    bool GetHandbrake() const;
+    /// Set whether the vehicle's handbrake locks this wheel.
+    void SetHandbrake(bool handbrake);
 
     /// Get max suspension force.
     float GetMaxSuspensionForce() const;
@@ -232,12 +255,16 @@ private:
     float suspensionStiffness_{DefaultSuspensionStiffness};
     float dampingCompression_{DefaultSuspensionCompression};
     float dampingRelaxation_{DefaultSuspensionDamping};
-    float frictionSlip_{DefaultFrictionSlip};
+    float grip_{DefaultGrip};
+    float slideGrip_{DefaultSlideGrip};
+    float slideSpeed_{DefaultSlideSpeed};
     float maxSuspensionForce_{DefaultMaxSuspensionForce};
 
     float steeringFactor_{DefaultSteeringFactor};
     float engineFactor_{DefaultEngineFactor};
     float brakeFactor_{DefaultBrakeFactor};
+    bool handbrake_{};
+    bool locked_{};
 
     Vector3 contactPosition_{};
     Vector3 contactNormal_{};

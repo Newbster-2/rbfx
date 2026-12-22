@@ -42,6 +42,7 @@ void RaycastVehicleWheel::RegisterObject(Context* context)
     URHO3D_ACCESSOR_ATTRIBUTE(
         "Engine Factor", GetEngineFactor, SetEngineFactor, float, DefaultEngineFactor, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Brake Factor", GetBrakeFactor, SetBrakeFactor, float, DefaultBrakeFactor, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Handbrake", GetHandbrake, SetHandbrake, bool, false, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Suspension Rest Length", GetSuspensionRestLength, SetSuspensionRestLength, float,
         DefaultSuspensionRestLength, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Max Suspension Travel", GetMaxSuspensionTravel, SetMaxSuspensionTravel, float,
@@ -52,8 +53,9 @@ void RaycastVehicleWheel::RegisterObject(Context* context)
         DefaultSuspensionCompression, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE(
         "Damping Relaxation", GetDampingRelaxation, SetDampingRelaxation, float, DefaultSuspensionDamping, AM_DEFAULT);
-    URHO3D_ACCESSOR_ATTRIBUTE(
-        "Friction Slip", GetFrictionSlip, SetFrictionSlip, float, DefaultFrictionSlip, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Grip", GetGrip, SetGrip, float, DefaultGrip, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Slide Grip", GetSlideGrip, SetSlideGrip, float, DefaultSlideGrip, AM_DEFAULT);
+    URHO3D_ACCESSOR_ATTRIBUTE("Slide Speed", GetSlideSpeed, SetSlideSpeed, float, DefaultSlideSpeed, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Max Suspension Force", GetMaxSuspensionForce, SetMaxSuspensionForce, float,
         DefaultMaxSuspensionForce, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE(
@@ -174,16 +176,20 @@ DEFINE_ACCESSOR(GetMaxSuspensionTravel, SetMaxSuspensionTravel, maxSuspensionTra
 DEFINE_ACCESSOR(GetSuspensionStiffness, SetSuspensionStiffness, suspensionStiffness_, float);
 DEFINE_ACCESSOR(GetDampingCompression, SetDampingCompression, dampingCompression_, float);
 DEFINE_ACCESSOR(GetDampingRelaxation, SetDampingRelaxation, dampingRelaxation_, float);
-DEFINE_ACCESSOR(GetFrictionSlip, SetFrictionSlip, frictionSlip_, float);
+DEFINE_ACCESSOR(GetGrip, SetGrip, grip_, float);
+DEFINE_ACCESSOR(GetSlideGrip, SetSlideGrip, slideGrip_, float);
+DEFINE_ACCESSOR(GetSlideSpeed, SetSlideSpeed, slideSpeed_, float);
 DEFINE_ACCESSOR(GetSlidingFactor, SetSlidingFactor, slidingFactor_, float);
 DEFINE_ACCESSOR(GetMaxSuspensionForce, SetMaxSuspensionForce, maxSuspensionForce_, float);
 DEFINE_ACCESSOR(GetSteeringFactor, SetSteeringFactor, steeringFactor_, float);
 DEFINE_ACCESSOR(GetEngineFactor, SetEngineFactor, engineFactor_, float);
 DEFINE_ACCESSOR(GetBrakeFactor, SetBrakeFactor, brakeFactor_, float);
+DEFINE_ACCESSOR(GetHandbrake, SetHandbrake, handbrake_, bool);
 
 DEFINE_ACCESSOR(GetSteeringValue, SetSteeringValue, steeringValue_, float);
 DEFINE_ACCESSOR(GetBrakeValue, SetBrakeValue, brake_, float);
 DEFINE_ACCESSOR(GetEngineForce, SetEngineForce, engineForce_, float);
+DEFINE_ACCESSOR(IsLocked, SetLocked, locked_, bool);
 
 DEFINE_ACCESSOR(GetSkidInfoCumulative, SetSkidInfoCumulative, skidInfoCumulative_, float);
 DEFINE_ACCESSOR(GetSideSlipSpeed, SetSideSlipSpeed, sideSlipSpeed_, float);
