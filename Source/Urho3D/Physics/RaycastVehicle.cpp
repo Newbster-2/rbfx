@@ -57,6 +57,8 @@ namespace
 constexpr float WHEEL_SPIN_MASS = 0.02f;
 /// Fastest a wheel's surface outruns the ground, m/s.
 constexpr float MAX_WHEEL_SPIN = 10.0f;
+/// Passes of the friction for a balanced vehicle.
+constexpr int BALANCED_PASSES = 6;
 
 /// Ray filter: ignore the chassis and sensors. Layers and masks match the default ray filter of Bullet.
 class WheelRayFilter : public JPH::BodyFilter
@@ -251,7 +253,20 @@ struct RaycastVehicleData
         }
     }
 
-    void ApplySuspension(JPH::Body& chassis, float mass, float timeStep)
+    /// A balanced vehicle gets no roll from it, at once: the friction would hold against the contact's motion by that roll,
+    /// which the balance takes out again, and creep sideways.
+    void ApplyWheelImpulse(
+        JPH::Body& chassis, const Vector3& impulse, const Vector3& point, const IntVector3& coordinateSystem) const
+    {
+        ApplyImpulseAt(chassis, impulse, point);
+        if (!balanced_)
+            return;
+        const Vector3 along = ToQuaternion(chassis.GetRotation()).RotationMatrix().Column(coordinateSystem.z_);
+        const Vector3 arm = point - ToVector3(chassis.GetCenterOfMassPosition());
+        chassis.AddAngularImpulse(ToJoltVec3(along * -arm.CrossProduct(impulse).DotProduct(along)));
+    }
+
+    void ApplySuspension(JPH::Body& chassis, float mass, const IntVector3& coordinateSystem, float timeStep)
     {
         for (RaycastWheelData& data : wheels_)
         {
@@ -268,7 +283,7 @@ struct RaycastVehicleData
                 data.suspensionForce_ = Clamp(force * mass, 0.0f, wheel.GetMaxSuspensionForce());
             }
 
-            ApplyImpulseAt(chassis, data.contactNormal_ * data.suspensionForce_ * timeStep, data.contactPoint_);
+            ApplyWheelImpulse(chassis, data.contactNormal_ * data.suspensionForce_ * timeStep, data.contactPoint_, coordinateSystem);
         }
     }
 
@@ -286,72 +301,86 @@ struct RaycastVehicleData
         const Vector3 chassisUp = ToQuaternion(chassis.GetRotation()).RotationMatrix().Column(coordinateSystem.y_);
         const float spinMass = hull.GetMass() * WHEEL_SPIN_MASS;
 
-        // All from the same state, then applied: the order of the wheels must not matter
         struct Hold
         {
-            Vector3 impulse_;
+            Vector3 impulse_;  // of all passes
+            Vector3 change_;   // by this pass
             Vector3 point_;
+            float side_{};
+            float stop_{};
+            float grip_{};
+            float spin_{};
         };
         ea::vector<Hold> holds(wheels_.size());
-        for (unsigned i = 0; i < wheels_.size(); ++i)
+        // One pass leaves part of a slip, as each wheel holds against the turning too. Two wheels in line, whose balance
+        // keeps them upright, would creep down across a slope by it, too fast to fall asleep.
+        const int numPasses = balanced_ ? BALANCED_PASSES : 1;
+        for (int pass = 0; pass < numPasses; ++pass)
         {
-            RaycastWheelData& data = wheels_[i];
-            const RaycastVehicleWheel& wheel = *data.wheel_;
-            if (!data.isInContact_)
+            // All from the same state, then applied: the order of the wheels must not matter
+            for (unsigned i = 0; i < wheels_.size(); ++i)
             {
-                data.spin_ = 0.0f;
-                continue;
+                RaycastWheelData& data = wheels_[i];
+                const RaycastVehicleWheel& wheel = *data.wheel_;
+                if (!data.isInContact_)
+                {
+                    data.spin_ = 0.0f;
+                    continue;
+                }
+
+                Hold& hold = holds[i];
+                const Vector3& normal = data.contactNormal_;
+                const Vector3 wheelAxle = -data.basis_.Column(coordinateSystem.x_);
+                const Vector3 axle = (wheelAxle - normal * wheelAxle.DotProduct(normal)).Normalized();
+                const Vector3 forward = normal.CrossProduct(axle).Normalized();
+                const Vector3& point = data.contactPoint_;
+                const Vector3 hullPoint =
+                    point - chassisUp * (chassisUp.DotProduct(point - center) * (1.0f - wheel.GetRollInfluence()));
+
+                // With what gravity adds in the next step: a parked vehicle would creep down a slope by it
+                const Vector3 velocity = PointVelocity(chassis, point) + gravity * timeStep;
+                const float sideSpeed = axle.DotProduct(velocity);
+                const float forwardSpeed = forward.DotProduct(velocity);
+                const float stop =
+                    hold.stop_ - forwardSpeed / ImpulseDenominator(chassis, hullPoint, forward) / numWheelsOnGround;
+
+                const float side =
+                    hold.side_ - sideSpeed / ImpulseDenominator(chassis, hullPoint, axle) / numWheelsOnGround;
+                if (pass == 0)
+                {
+                    hold.spin_ = data.spin_;
+                    const float forwardSlip = wheel.IsLocked() ? forwardSpeed : data.spin_;
+                    const float slip = Sqrt(sideSpeed * sideSpeed + forwardSlip * forwardSlip);
+                    hold.grip_ = slip > wheel.GetSlideSpeed() ? wheel.GetSlideGrip() : wheel.GetGrip();
+                }
+
+                // What the ground is asked to take of the engine's push (not of the brake's)
+                const float push = wheel.IsLocked() ? 0.0f : wheel.GetEngineForce() * timeStep + hold.spin_ * spinMass;
+                const float brake = wheel.IsLocked() ? M_INFINITY : wheel.GetBrakeValue() * timeStep;
+                const float braked = Clamp(stop, -brake, brake);
+                const float along = push + braked;
+
+                const float limit = data.suspensionForce_ * timeStep * hold.grip_ * GetSlopeGrip(normal, gravity);
+                const float wanted = Sqrt(along * along + side * side);
+                const float held = wanted > limit ? limit / wanted : 1.0f;
+                // What it didn't take turns the wheel
+                data.spin_ = wheel.IsLocked()
+                    ? 0.0f
+                    : Clamp(push * (1.0f - held) / Max(spinMass, M_EPSILON), -MAX_WHEEL_SPIN, MAX_WHEEL_SPIN);
+
+                const Vector3 impulse = (forward * along + axle * side) * held;
+                hold.change_ = impulse - hold.impulse_;
+                hold.impulse_ = impulse;
+                hold.point_ = hullPoint;
+                hold.side_ = side * held;
+                hold.stop_ = braked * held;
             }
 
-            const Vector3& normal = data.contactNormal_;
-            const Vector3 wheelAxle = -data.basis_.Column(coordinateSystem.x_);
-            const Vector3 axle = (wheelAxle - normal * wheelAxle.DotProduct(normal)).Normalized();
-            const Vector3 forward = normal.CrossProduct(axle).Normalized();
-            const Vector3& point = data.contactPoint_;
-            const Vector3 hullPoint =
-                point - chassisUp * (chassisUp.DotProduct(point - center) * (1.0f - wheel.GetRollInfluence()));
-
-            // With what gravity adds in the next step: a parked vehicle would creep down a slope by it
-            const Vector3 velocity = PointVelocity(chassis, point) + gravity * timeStep;
-            const float sideSpeed = axle.DotProduct(velocity);
-            const float forwardSpeed = forward.DotProduct(velocity);
-            const float stop = -forwardSpeed / ImpulseDenominator(chassis, hullPoint, forward) / numWheelsOnGround;
-
-            float side = -sideSpeed / ImpulseDenominator(chassis, hullPoint, axle) / numWheelsOnGround;
-            float along = 0.0f;
-            float forwardSlip = 0.0f;
-            if (wheel.IsLocked())
+            for (unsigned i = 0; i < wheels_.size(); ++i)
             {
-                along = stop;
-                forwardSlip = forwardSpeed;
-                data.spin_ = 0.0f;
+                if (wheels_[i].isInContact_)
+                    ApplyWheelImpulse(chassis, holds[i].change_, holds[i].point_, coordinateSystem);
             }
-            else
-            {
-                const float brake = wheel.GetBrakeValue() * timeStep;
-                along = wheel.GetEngineForce() * timeStep + data.spin_ * spinMass + Clamp(stop, -brake, brake);
-                forwardSlip = data.spin_;
-            }
-
-            const float slip = Sqrt(sideSpeed * sideSpeed + forwardSlip * forwardSlip);
-            const float grip = slip > wheel.GetSlideSpeed() ? wheel.GetSlideGrip() : wheel.GetGrip();
-            const float limit = data.suspensionForce_ * timeStep * grip * GetSlopeGrip(normal, gravity);
-            const float wanted = Sqrt(along * along + side * side);
-            const float held = wanted > limit ? limit / wanted : 1.0f;
-            if (!wheel.IsLocked())
-            {
-                // What the ground didn't take of the engine's push (not of the brake's) turns the wheel
-                const float push = wheel.GetEngineForce() * timeStep + data.spin_ * spinMass;
-                data.spin_ = Clamp(push * (1.0f - held) / Max(spinMass, M_EPSILON), -MAX_WHEEL_SPIN, MAX_WHEEL_SPIN);
-            }
-
-            holds[i] = {(forward * along + axle * side) * held, hullPoint};
-        }
-
-        for (unsigned i = 0; i < wheels_.size(); ++i)
-        {
-            if (wheels_[i].isInContact_)
-                ApplyImpulseAt(chassis, holds[i].impulse_, holds[i].point_);
         }
     }
 
@@ -385,7 +414,7 @@ struct RaycastVehicleData
         if (simulated)
         {
             // Not the inverse of the Jolt inverse mass, which is zero when all linear factors are zero
-            ApplySuspension(chassis, hull.GetMass(), timeStep);
+            ApplySuspension(chassis, hull.GetMass(), coordinateSystem, timeStep);
             const Vector3 gravity = !hull.GetUseGravity() ? Vector3::ZERO
                 : hull.GetGravityOverride() != Vector3::ZERO ? hull.GetGravityOverride()
                                                              : ToVector3(system.GetGravity());
@@ -412,6 +441,8 @@ struct RaycastVehicleData
     ea::vector<RaycastWheelData> wheels_;
     /// Collision layers the wheel rays meet.
     unsigned wheelMask_{M_MAX_UNSIGNED};
+    /// The wheels don't roll the vehicle.
+    bool balanced_{};
     /// Degrees: wheels have all their grip up to the first, none from the second.
     float fullGripSlope_{RaycastVehicle::DefaultFullGripSlope};
     float noGripSlope_{RaycastVehicle::DefaultNoGripSlope};
@@ -526,6 +557,11 @@ float RaycastVehicle::GetNoGripSlope() const
 void RaycastVehicle::SetWheelMask(unsigned mask)
 {
     vehicleData_->wheelMask_ = mask;
+}
+
+void RaycastVehicle::SetBalanced(bool balanced)
+{
+    vehicleData_->balanced_ = balanced;
 }
 
 void RaycastVehicle::SetInAirRPM(float rpm)

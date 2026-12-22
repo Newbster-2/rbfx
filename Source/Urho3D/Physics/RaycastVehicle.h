@@ -79,6 +79,9 @@ public:
     void SetInAirRPM(float rpm);
     /// Set the collision layers the wheel rays meet, all by default. Not an attribute: set it from code.
     void SetWheelMask(unsigned mask);
+    /// The wheels' pushes don't roll the vehicle: something else balances it (two wheels in line). Off by default. Not
+    /// an attribute: set it from code.
+    void SetBalanced(bool balanced);
     /// Set the coordinate system. The default is (0, 1, 2).
     /// @property
     void SetCoordinateSystem(const IntVector3& coordinateSystem = RIGHT_FORWARD_UP);
