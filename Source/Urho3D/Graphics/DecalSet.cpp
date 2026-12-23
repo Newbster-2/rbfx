@@ -648,7 +648,11 @@ void DecalSet::OnWorldBoundingBoxUpdate()
         if (boundingBoxDirty_)
             CalculateBoundingBox();
 
-        worldBoundingBox_ = boundingBox_.Transformed(node_->GetWorldTransform());
+        // Without decals the box is undefined, and transforming it would give NaN: a point at the node instead
+        if (boundingBox_.Defined())
+            worldBoundingBox_ = boundingBox_.Transformed(node_->GetWorldTransform());
+        else
+            worldBoundingBox_ = BoundingBox(node_->GetWorldPosition(), node_->GetWorldPosition());
     }
     else
     {
@@ -669,6 +673,8 @@ void DecalSet::OnWorldBoundingBoxUpdate()
                 worldBox.Merge(Sphere(boneNode->GetWorldPosition(), i->radius_ * 0.5f));
         }
 
+        if (!worldBox.Defined())
+            worldBox.Merge(node_->GetWorldPosition());
         worldBoundingBox_ = worldBox;
     }
 }
