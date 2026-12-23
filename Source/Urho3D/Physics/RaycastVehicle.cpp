@@ -290,6 +290,7 @@ struct RaycastVehicleData
     /// Not Bullet's. Each wheel holds against its slip, the motion of its contact over the ground: sideways while it rolls,
     /// all of it once braked or locked. It holds up to its grip times its load; past the slide speed only the slide grip is
     /// left. Engine force over that spins the wheel, which takes its share of the hold from the sideways one.
+    /// With a turn rate the ground turns the other way under it, to the wheels: holding on to it they turn the vehicle.
     /// The ground is a fixed body, as in btRaycastVehicle: it receives no impulse.
     void ApplyFriction(JPH::Body& chassis, const RigidBody& hull, const Vector3& gravity,
         const IntVector3& coordinateSystem, float timeStep)
@@ -338,7 +339,8 @@ struct RaycastVehicleData
                     point - chassisUp * (chassisUp.DotProduct(point - center) * (1.0f - wheel.GetRollInfluence()));
 
                 // With what gravity adds in the next step: a parked vehicle would creep down a slope by it
-                const Vector3 velocity = PointVelocity(chassis, point) + gravity * timeStep;
+                const Vector3 velocity = PointVelocity(chassis, point) + gravity * timeStep
+                    - chassisUp.CrossProduct(point - center) * turnRate_;
                 const float sideSpeed = axle.DotProduct(velocity);
                 const float forwardSpeed = forward.DotProduct(velocity);
                 const float stop =
@@ -443,6 +445,8 @@ struct RaycastVehicleData
     unsigned wheelMask_{M_MAX_UNSIGNED};
     /// The wheels don't roll the vehicle.
     bool balanced_{};
+    /// Radians per second to the right the wheels turn the vehicle with.
+    float turnRate_{};
     /// Degrees: wheels have all their grip up to the first, none from the second.
     float fullGripSlope_{RaycastVehicle::DefaultFullGripSlope};
     float noGripSlope_{RaycastVehicle::DefaultNoGripSlope};
@@ -562,6 +566,11 @@ void RaycastVehicle::SetWheelMask(unsigned mask)
 void RaycastVehicle::SetBalanced(bool balanced)
 {
     vehicleData_->balanced_ = balanced;
+}
+
+void RaycastVehicle::SetTurnRate(float turnRate)
+{
+    vehicleData_->turnRate_ = turnRate;
 }
 
 void RaycastVehicle::SetInAirRPM(float rpm)

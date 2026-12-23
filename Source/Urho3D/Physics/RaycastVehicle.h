@@ -82,6 +82,10 @@ public:
     /// The wheels' pushes don't roll the vehicle: something else balances it (two wheels in line). Off by default. Not
     /// an attribute: set it from code.
     void SetBalanced(bool balanced);
+    /// Set the turn the wheels hold the vehicle to, as far as they grip, in radians per second to the right about its up
+    /// axis (tracks: the sides run at different speeds, and scrub round). 0 by default: they hold against any but the one
+    /// they are steered into. Not an attribute: set it from code.
+    void SetTurnRate(float turnRate);
     /// Set the coordinate system. The default is (0, 1, 2).
     /// @property
     void SetCoordinateSystem(const IntVector3& coordinateSystem = RIGHT_FORWARD_UP);
