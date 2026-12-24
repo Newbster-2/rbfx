@@ -31,6 +31,18 @@ enum CollisionEventMode
     COLLISION_ALWAYS
 };
 
+/// What a body does in a fluid (ApplyBuoyancy).
+enum BodyBuoyancy
+{
+    BUOYANCY_SUPER_FLOATER = 0,
+    BUOYANCY_FLOATER,
+    BUOYANCY_NEUTRAL,
+    BUOYANCY_SINKER,
+    BUOYANCY_SUPER_SINKER,
+    /// Fluids leave it alone.
+    BUOYANCY_NONE
+};
+
 /// Physics rigid body component.
 class URHO3D_API RigidBody : public Component
 {
@@ -146,6 +158,10 @@ public:
     void ApplyImpulse(const Vector3& impulse);
     /// Apply impulse at local position.
     void ApplyImpulse(const Vector3& impulse, const Vector3& position);
+    /// Apply one physics step's lift and drag of a fluid whose surface is the plane through surfacePoint. Call from E_PHYSICSPRESTEP.
+    /// Does not wake a sleeping body. Return false if the body is out of the fluid, asleep, not dynamic or BUOYANCY_NONE.
+    bool ApplyBuoyancy(const Vector3& surfacePoint, const Vector3& surfaceNormal, const Vector3& fluidVelocity, float linearDrag,
+        float angularDrag, float timeStep);
     /// Apply torque impulse.
     void ApplyTorqueImpulse(const Vector3& torque);
     /// Reset accumulated forces.
@@ -174,6 +190,12 @@ public:
     /// Return mass.
     /// @property
     float GetMass() const { return mass_; }
+    /// Set what the body does in a fluid.
+    /// @property
+    void SetBuoyancy(BodyBuoyancy buoyancy) { buoyancy_ = buoyancy; }
+    /// Return what the body does in a fluid.
+    /// @property
+    BodyBuoyancy GetBuoyancy() const { return buoyancy_; }
 
     /// Return rigid body position in world space.
     /// @property
@@ -383,6 +405,8 @@ private:
     bool trigger_;
     /// Use gravity flag.
     bool useGravity_;
+    /// Behaviour in a fluid.
+    BodyBuoyancy buoyancy_{BUOYANCY_SINKER};
     /// Readd body to world flag.
     bool readdBody_;
     /// Counter of changes that can end a contact of a sleeping body.

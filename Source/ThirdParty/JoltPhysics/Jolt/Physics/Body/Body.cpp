@@ -249,11 +249,11 @@ bool Body::ApplyBuoyancyImpulse(float inTotalVolume, float inSubmergedVolume, Ve
 		// Calculate the impulse
 		Vec3 drag_impulse = (0.5f * fluid_density * inLinearDrag * area * inDeltaTime) * relative_center_of_buoyancy_velocity * relative_center_of_buoyancy_velocity.Length();
 
-		// Clamp magnitude against current linear velocity to prevent overshoot
-		float linear_velocity_len_sq = linear_velocity.LengthSq();
+		// rbfx: clamp magnitude against the velocity relative to the fluid to prevent overshoot. Jolt clamps against the
+		// body's own velocity: then a current never moves a body that lies still
 		float drag_delta_linear_velocity_len_sq = (drag_impulse * inverse_mass).LengthSq();
-		if (drag_delta_linear_velocity_len_sq > linear_velocity_len_sq)
-			drag_impulse *= Sqrt(linear_velocity_len_sq / drag_delta_linear_velocity_len_sq);
+		if (drag_delta_linear_velocity_len_sq > relative_center_of_buoyancy_velocity_len_sq)
+			drag_impulse *= Sqrt(relative_center_of_buoyancy_velocity_len_sq / drag_delta_linear_velocity_len_sq);
 
 		// Calculate the resulting delta linear velocity due to buoyancy and drag
 		Vec3 delta_linear_velocity = (drag_impulse + buoyancy_impulse) * inverse_mass;
