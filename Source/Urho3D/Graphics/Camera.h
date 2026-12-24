@@ -290,6 +290,11 @@ public:
     const Color& GetEffectiveAmbientColor() const;
     /// Return effective ambient light brightness.
     float GetEffectiveAmbientBrightness() const;
+    /// Fog of this camera's own instead of its zone's, until ClearFog (a view under water).
+    void SetFog(const Color& color, float start, float end);
+    /// Back to the zone's fog.
+    void ClearFog() { ownFog_ = false; }
+
     /// Return effective fog color considering current zone.
     const Color& GetEffectiveFogColor() const;
     /// Return effective fog start distance considering current zone.
@@ -382,6 +387,11 @@ private:
     unsigned zoneMask_{};
     /// Current zone containing camera.
     Zone* zone_{};
+    /// Fog set by SetFog.
+    bool ownFog_{};
+    Color fogColor_;
+    float fogStart_{};
+    float fogEnd_{};
     /// View override flags.
     ViewOverrideFlags viewOverrideFlags_;
     /// Fill mode.

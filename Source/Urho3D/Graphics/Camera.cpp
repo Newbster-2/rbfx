@@ -777,18 +777,32 @@ float Camera::GetEffectiveAmbientBrightness() const
     return zone_ ? zone_->GetAmbientBrightness() : 1.0f;
 }
 
+void Camera::SetFog(const Color& color, float start, float end)
+{
+    ownFog_ = true;
+    fogColor_ = color;
+    fogStart_ = start;
+    fogEnd_ = end;
+}
+
 const Color& Camera::GetEffectiveFogColor() const
 {
+    if (ownFog_)
+        return fogColor_;
     return zone_ ? zone_->GetFogColor() : Color::TRANSPARENT_BLACK;
 }
 
 float Camera::GetEffectiveFogStart() const
 {
+    if (ownFog_)
+        return fogStart_;
     return zone_ ? zone_->GetFogStart() : M_LARGE_VALUE;
 }
 
 float Camera::GetEffectiveFogEnd() const
 {
+    if (ownFog_)
+        return fogEnd_;
     return zone_ ? zone_->GetFogEnd() : M_LARGE_VALUE;
 }
 
