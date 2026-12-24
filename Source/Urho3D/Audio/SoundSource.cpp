@@ -94,6 +94,7 @@ extern const char* autoRemoveModeNames[];
 SoundSource::SoundSource(Context* context) :
     Component(context),
     soundType_(SOUND_EFFECT),
+    soundTypeHash_(SOUND_EFFECT),
     frequency_(0.0f),
     gain_(1.0f),
     attenuation_(1.0f),

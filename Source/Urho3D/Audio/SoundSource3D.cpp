@@ -25,6 +25,14 @@ static const float MIN_ROLLOFF = 0.1f;
 static const Color INNER_COLOR(1.0f, 0.5f, 1.0f);
 static const Color OUTER_COLOR(1.0f, 0.0f, 1.0f);
 
+static float DistanceGain(float distance, float nearDistance, float farDistance, float rolloff)
+{
+    const float interval = farDistance - nearDistance;
+    if (interval > 0.0f)
+        return powf(1.0f - Clamp(distance - nearDistance, 0.0f, interval) / interval, rolloff);
+    return distance <= nearDistance ? 1.0f : 0.0f;
+}
+
 SoundSource3D::SoundSource3D(Context* context) :
     SoundSource(context),
     nearDistance_(DEFAULT_NEARDISTANCE),
@@ -112,7 +120,7 @@ void SoundSource3D::UpdateDoppler(float timeStep)
         return;
     }
     closingSpeed_ += (closing - closingSpeed_) * Min(sceneStep * 10.0f, 1.0f);
-    pitchScale_ = Clamp(SPEED_OF_SOUND / (SPEED_OF_SOUND - closingSpeed_ * dopplerFactor_), 0.5f, 2.0f);
+    pitchScale_ = Clamp(SPEED_OF_SOUND / (SPEED_OF_SOUND - closingSpeed_ * dopplerFactor_ * directShare_), 0.5f, 2.0f);
 }
 
 void SoundSource3D::SetDistanceAttenuation(float nearDistance, float farDistance, float rolloffFactor)
@@ -153,68 +161,92 @@ void SoundSource3D::SetRolloffFactor(float factor)
     rolloffFactor_ = Max(factor, MIN_ROLLOFF);
 }
 
+SoundListener* SoundSource3D::FindListener(const Vector3& position) const
+{
+    // Listener must either be sceneless or in the same scene, else attenuate sound to silence
+    SoundListener* listener = audio_->GetNearestListener(position, GetScene());
+    return listener && listener->IsEnabledEffective() && (!listener->GetScene() || listener->GetScene() == GetScene()) ? listener : nullptr;
+}
+
+float SoundSource3D::GetGainAt(const Vector3& position) const
+{
+    const float gain = DistanceGain((position - node_->GetWorldPosition()).Length(), nearDistance_, farDistance_, rolloffFactor_);
+    if (innerAngle_ >= DEFAULT_ANGLE || outerAngle_ <= 0.0f)
+        return gain;
+
+    // Angle attenuation
+    const Vector3 relativePos = node_->GetWorldRotation().Inverse() * (position - node_->GetWorldPosition());
+    const float angle = acosf(Vector3::FORWARD.DotProduct(relativePos.Normalized())) * M_RADTODEG * 2.0f;
+    const float angleInterval = Max(outerAngle_ - innerAngle_, 0.0f);
+    if (angle <= innerAngle_)
+        return gain;
+    return angleInterval > 0.0f
+        ? gain * powf(1.0f - Clamp(angle - innerAngle_, 0.0f, angleInterval) / angleInterval, rolloffFactor_)
+        : 0.0f;
+}
+
 void SoundSource3D::CalculateAttenuation()
 {
     if (!audio_)
         return;
 
     dopplerListener_ = nullptr;
-    float interval = farDistance_ - nearDistance_;
-    if (node_)
+    directShare_ = 1.0f;
+    attenuation_ = 0.0f;
+    if (!node_)
+        return;
+
+    if (SoundListener* listener = FindListener(node_->GetWorldPosition()))
     {
-        SoundListener* listener = audio_->GetNearestListener(node_->GetWorldPosition(), GetScene());
+        Node* listenerNode = listener->GetNode();
+        const Vector3 relativePos
+            = listenerNode->GetWorldRotation().Inverse() * (node_->GetWorldPosition() - listenerNode->GetWorldPosition());
+        dopplerListener_ = listener;
+        listenerDistance_ = relativePos.Length();
+        attenuation_ = GetGainAt(listenerNode->GetWorldPosition());
 
-        // Listener must either be sceneless or in the same scene, else attenuate sound to silence
-        if (listener && listener->IsEnabledEffective() && (!listener->GetScene() || listener->GetScene() == GetScene()))
-        {
-            Node* listenerNode = listener->GetNode();
-            Vector3 relativePos
-                (listenerNode->GetWorldRotation().Inverse() * (node_->GetWorldPosition() - listenerNode->GetWorldPosition()));
-            float distance = relativePos.Length();
-            dopplerListener_ = listener;
-            listenerDistance_ = distance;
-
-            // Distance attenuation
-            if (interval > 0.0f)
-                attenuation_ = powf(1.0f - Clamp(distance - nearDistance_, 0.0f, interval) / interval, rolloffFactor_);
-            else
-                attenuation_ = distance <= nearDistance_ ? 1.0f : 0.0f;
-
-            auto normalizedRelativePos = relativePos.Normalized();
-            // Panning
-            panning_ = normalizedRelativePos.x_;
-            // Reach
-            reach_ = normalizedRelativePos.z_;
-
-            // Angle attenuation
-            if (innerAngle_ < DEFAULT_ANGLE && outerAngle_ > 0.0f)
-            {
-                Vector3 listenerRelativePos
-                    (node_->GetWorldRotation().Inverse() * (listenerNode->GetWorldPosition() - node_->GetWorldPosition()));
-                float listenerDot = Vector3::FORWARD.DotProduct(listenerRelativePos.Normalized());
-                float listenerAngle = acosf(listenerDot) * M_RADTODEG * 2.0f;
-                float angleInterval = Max(outerAngle_ - innerAngle_, 0.0f);
-                float angleAttenuation = 1.0f;
-
-                if (angleInterval > 0.0f)
-                {
-                    if (listenerAngle > innerAngle_)
-                    {
-                        angleAttenuation = powf(1.0f - Clamp(listenerAngle - innerAngle_, 0.0f, angleInterval) / angleInterval,
-                            rolloffFactor_);
-                    }
-                }
-                else
-                    angleAttenuation = listenerAngle <= innerAngle_ ? 1.0f : 0.0f;
-
-                attenuation_ *= angleAttenuation;
-            }
-        }
-        else
-            attenuation_ = 0.0f;
+        const Vector3 direction = relativePos.Normalized();
+        panning_ = direction.x_;
+        reach_ = direction.z_;
     }
-    else
-        attenuation_ = 0.0f;
+    AddRelays();
+}
+
+void SoundSource3D::AddRelays()
+{
+    // Mono on stereo: a side is gain * (1 +- panning), so all ways together are exactly one gain and one panning.
+    // (Stereo sounds aren't panned; surround multiplies panning with reach, so there the sum is only near.)
+    const float direct = attenuation_;
+    float gain = direct;
+    float panning = direct * panning_;
+    float reach = direct * reach_;
+    for (const SoundRelay* relay : audio_->GetSoundRelays())
+    {
+        if (relay->scene_ != GetScene() || (!relay->types_.empty() && !relay->types_.contains(soundTypeHash_)))
+            continue;
+        const float distance = (relay->microphone_ - node_->GetWorldPosition()).Length();
+        if (distance >= relay->range_)
+            continue;
+        const float fade = Min((relay->range_ - distance) / (0.2f * relay->range_), 1.0f);
+        const float taken = GetGainAt(relay->microphone_) * fade * relay->gain_;
+        SoundListener* listener = taken > 0.0f ? FindListener(relay->speaker_) : nullptr;
+        if (!listener)
+            continue;
+        Node* listenerNode = listener->GetNode();
+        const Vector3 relativePos
+            = listenerNode->GetWorldRotation().Inverse() * (relay->speaker_ - listenerNode->GetWorldPosition());
+        const float heard = taken * DistanceGain(relativePos.Length(), relay->nearDistance_, relay->farDistance_, DEFAULT_ROLLOFF);
+        const Vector3 direction = relativePos.Normalized();
+        gain += heard;
+        panning += heard * direction.x_;
+        reach += heard * direction.z_;
+    }
+    if (gain <= direct)
+        return;
+    attenuation_ = Min(gain, 1.0f);
+    panning_ = panning / gain;
+    reach_ = reach / gain;
+    directShare_ = direct / gain;
 }
 
 }

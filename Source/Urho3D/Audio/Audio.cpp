@@ -318,6 +318,17 @@ void Audio::SetListeners(const ea::vector<SoundListener*>& listeners)
     listeners_.assign(listeners.begin(), listeners.end());
 }
 
+void Audio::AddSoundRelay(const SoundRelay* relay)
+{
+    if (!relays_.contains(relay))
+        relays_.push_back(relay);
+}
+
+void Audio::RemoveSoundRelay(const SoundRelay* relay)
+{
+    relays_.erase_first(relay);
+}
+
 SoundListener* Audio::GetNearestListener(const Vector3& position, Scene* scene) const
 {
     SoundListener* nearest = nullptr;

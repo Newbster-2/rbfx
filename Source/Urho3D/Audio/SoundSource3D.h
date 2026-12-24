@@ -13,6 +13,25 @@ namespace Urho3D
 class Audio;
 class SoundListener;
 
+/// A second way 3D sounds of a scene are heard (Audio::AddSoundRelay): what reaches a microphone is heard at its speaker too.
+/// Only what a source itself sends there: nothing a speaker plays is taken again.
+struct SoundRelay
+{
+    /// The only scene it takes sounds of and is heard in.
+    const Scene* scene_{};
+    /// The microphone, and how far it takes sounds from: they fade over the last fifth.
+    Vector3 microphone_;
+    float range_{};
+    /// The speaker, and how far it is heard.
+    Vector3 speaker_;
+    float nearDistance_{};
+    float farDistance_{};
+    /// How loud the speaker is: 1 = as at the microphone.
+    float gain_{1.0f};
+    /// The sound types taken; empty: all.
+    ea::vector<StringHash> types_;
+};
+
 /// %Sound source component with three-dimensional position.
 class URHO3D_API SoundSource3D : public SoundSource
 {
@@ -87,6 +106,12 @@ protected:
     float dopplerFactor_{0.0f};
 
 private:
+    /// Return the enabled listener that hears a sound at a position; null if none does.
+    SoundListener* FindListener(const Vector3& position) const;
+    /// Return how much of the sound is left at a position, by distance and by the cone.
+    float GetGainAt(const Vector3& position) const;
+    /// Add what is heard by the Audio's relays to attenuation_, panning_ and reach_.
+    void AddRelays();
     /// Set pitchScale_ from the change in distance to the listener CalculateAttenuation used.
     void UpdateDoppler(float timeStep);
     /// The listener and its distance from the last CalculateAttenuation (null: none heard).
@@ -96,6 +121,8 @@ private:
     SoundListener* lastDopplerListener_{};
     float lastListenerDistance_{};
     float closingSpeed_{};
+    /// How much of what is heard comes straight from the source (1: no relay): only that is bent by doppler.
+    float directShare_{1.0f};
 };
 
 }

@@ -20,6 +20,7 @@ class AudioImpl;
 class Microphone;
 class Sound;
 class SoundListener;
+struct SoundRelay;
 class SoundSource;
 class Scene;
 
@@ -66,6 +67,12 @@ public:
     bool HearsScene(Scene* scene) const;
     /// Return the SetListeners listeners (entries may be expired).
     const ea::vector<WeakPtr<SoundListener>>& GetListeners() const { return listeners_; }
+    /// Add a second way 3D sounds are heard (SoundSource3D.h). Kept by pointer: remove it before it goes away.
+    void AddSoundRelay(const SoundRelay* relay);
+    /// Remove one added.
+    void RemoveSoundRelay(const SoundRelay* relay);
+    /// Return the ways added.
+    const ea::vector<const SoundRelay*>& GetSoundRelays() const { return relays_; }
     /// Stop any sound source playing a certain sound clip.
     void StopSound(Sound* sound);
 
@@ -173,6 +180,8 @@ private:
     WeakPtr<SoundListener> listener_;
     /// Split-screen listeners (SetListeners).
     ea::vector<WeakPtr<SoundListener>> listeners_;
+    /// Second ways 3D sounds are heard (AddSoundRelay).
+    ea::vector<const SoundRelay*> relays_;
     /// List of microphones being tracked.
     ea::vector< WeakPtr<Microphone> > microphones_;
 };
