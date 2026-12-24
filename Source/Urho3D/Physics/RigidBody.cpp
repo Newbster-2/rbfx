@@ -44,7 +44,7 @@ static const char* collisionEventModeNames[] =
     nullptr
 };
 
-static const char* buoyancyNames[] =
+const char* bodyBuoyancyNames[] =
 {
     "Super Floater",
     "Floater",
@@ -55,7 +55,7 @@ static const char* buoyancyNames[] =
     nullptr
 };
 
-/// Fluid density relative to the body's, by BodyBuoyancy: above 1 the body floats with 1 / factor of it submerged.
+/// By BodyBuoyancy (GetBuoyancyFactor).
 static const float buoyancyFactors[] = {3.0f, 1.5f, 1.0f, 0.7f, 0.3f, 0.0f};
 /// Drag that is linear in the speed (1/s, per linear drag). Jolt's is quadratic: alone, a slow body bobs for minutes and never sleeps.
 static const float SLOW_DRAG = 2.0f;
@@ -109,7 +109,7 @@ void RigidBody::RegisterObject(Context* context)
     URHO3D_MIXED_ACCESSOR_ATTRIBUTE("Physics Rotation", GetRotation, SetRotation, Quaternion, Quaternion::IDENTITY, AM_FILE | AM_NOEDIT);
     URHO3D_MIXED_ACCESSOR_ATTRIBUTE("Physics Position", GetPosition, SetPosition, Vector3, Vector3::ZERO, AM_FILE | AM_NOEDIT);
     URHO3D_ATTRIBUTE_EX("Mass", float, mass_, MarkBodyDirty, DEFAULT_MASS, AM_DEFAULT);
-    URHO3D_ENUM_ATTRIBUTE("Buoyancy", buoyancy_, buoyancyNames, BUOYANCY_SINKER, AM_DEFAULT);
+    URHO3D_ENUM_ATTRIBUTE("Buoyancy", buoyancy_, bodyBuoyancyNames, BUOYANCY_SINKER, AM_DEFAULT);
     URHO3D_ACCESSOR_ATTRIBUTE("Friction", GetFriction, SetFriction, float, DEFAULT_FRICTION, AM_DEFAULT);
     URHO3D_MIXED_ACCESSOR_ATTRIBUTE("Anisotropic Friction", GetAnisotropicFriction, SetAnisotropicFriction, Vector3, Vector3::ONE,
         AM_DEFAULT);
@@ -568,19 +568,24 @@ void RigidBody::ApplyImpulse(const Vector3& impulse, const Vector3& position)
         bodyInterface->AddImpulse(body_->GetID(), ToJoltVec3(impulse), ToJoltVec3(GetPosition() + position));
 }
 
+float RigidBody::GetBuoyancyFactor(BodyBuoyancy buoyancy)
+{
+    // The enum may come from a file: any value past the list counts as BUOYANCY_NONE
+    return static_cast<unsigned>(buoyancy) < BUOYANCY_NONE ? buoyancyFactors[buoyancy] : 0.0f;
+}
+
 bool RigidBody::ApplyBuoyancy(const Vector3& surfacePoint, const Vector3& surfaceNormal, const Vector3& fluidVelocity,
     float linearDrag, float angularDrag, float timeStep)
 {
-    // Jolt has no submerged volume for meshes and height fields, which only static bodies may have.
-    // The enum may come from a file: any value past the list counts as BUOYANCY_NONE
-    if (!body_ || !physicsWorld_ || !inWorld_ || static_cast<unsigned>(buoyancy_) >= BUOYANCY_NONE || !body_->IsDynamic() || !body_->IsActive()
+    // Jolt has no submerged volume for meshes and height fields, which only static bodies may have
+    const float factor = GetBuoyancyFactor(buoyancy_);
+    if (!body_ || !physicsWorld_ || !inWorld_ || factor <= 0.0f || !body_->IsDynamic() || !body_->IsActive()
         || body_->GetShape()->MustBeStatic())
         return false;
 
     // Lift is against the gravity the body falls by. Jolt scales it by the gravity factor, which is 0 with an override
     const Vector3 gravity = !useGravity_ ? Vector3::ZERO
         : gravityOverride_ != Vector3::ZERO ? gravityOverride_ : physicsWorld_->GetGravity();
-    const float factor = buoyancyFactors[buoyancy_];
     float total = 0.0f;
     float submerged = 0.0f;
     JPH::Vec3 center;

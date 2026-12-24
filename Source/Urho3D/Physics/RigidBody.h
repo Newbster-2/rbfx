@@ -42,6 +42,8 @@ enum BodyBuoyancy
     /// Fluids leave it alone.
     BUOYANCY_NONE
 };
+/// Names of BodyBuoyancy, for an enum attribute.
+extern URHO3D_API const char* bodyBuoyancyNames[];
 
 /// Physics rigid body component.
 class URHO3D_API RigidBody : public Component
@@ -196,6 +198,8 @@ public:
     /// Return what the body does in a fluid.
     /// @property
     BodyBuoyancy GetBuoyancy() const { return buoyancy_; }
+    /// Return the fluid's density relative to a body's of that choice: above 1 it floats with 1 / factor of it submerged. 0: none.
+    static float GetBuoyancyFactor(BodyBuoyancy buoyancy);
 
     /// Return rigid body position in world space.
     /// @property
