@@ -76,9 +76,13 @@ void main()
 #endif
 
 #ifdef ADAPTLUMINANCE
-    float previousLuminance = texture(sAlbedo, vTexCoord).r;
-    float currentLuminance = texture(sNormal, vTexCoord).r;
-    gl_FragColor.r = previousLuminance + (currentLuminance - previousLuminance) * (1.0 - exp(-cDeltaTime * cAdaptRate));
+    // Fades in stops, so that brighter and darker take the same time, and only within what Min and Max can show,
+    // so that it starts at once. A luminance and the exposure it gives are each other's GetExposure(GetEV100()).
+    float darkest = GetExposure(GetEV100(max(cMinMaxExposure.y, 0.001)));
+    float brightest = GetExposure(GetEV100(max(cMinMaxExposure.x, 0.001)));
+    float previousStops = log2(clamp(texture(sAlbedo, vTexCoord).r, darkest, brightest));
+    float currentStops = log2(clamp(texture(sNormal, vTexCoord).r, darkest, brightest));
+    gl_FragColor.r = exp2(mix(currentStops, previousStops, exp(-cDeltaTime * cAdaptRate)));
 #endif
 
 #ifdef EXPOSURE

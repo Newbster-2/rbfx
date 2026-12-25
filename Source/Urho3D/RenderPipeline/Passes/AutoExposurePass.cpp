@@ -120,6 +120,7 @@ void AutoExposurePass::Render(const SharedRenderPassState& sharedState)
 void AutoExposurePass::InvalidateTextureCache()
 {
     textures_ = ea::nullopt;
+    isAdaptedLuminanceInitialized_ = false;
 }
 
 void AutoExposurePass::InvalidatePipelineStateCache()
@@ -144,6 +145,8 @@ void AutoExposurePass::RestoreTextureCache(const SharedRenderPassState& sharedSt
         RenderBufferFlag::FixedTextureSize | RenderBufferFlag::Persistent;
     const auto rgbaFormat = TextureFormat::TEX_FORMAT_RGBA16_FLOAT;
     const auto rgFormat = TextureFormat::TEX_FORMAT_RG16_FLOAT;
+    // A frame's step is too small for 16 bits at a high frame rate: the fade would stop short.
+    const auto adaptedFormat = TextureFormat::TEX_FORMAT_R32_FLOAT;
 
     RenderBufferManager* manager = sharedState.renderBufferManager_;
     textures_->color128_ = manager->CreateColorBuffer({rgbaFormat, 1, flagFixedBilinear}, {128, 128});
@@ -151,8 +154,8 @@ void AutoExposurePass::RestoreTextureCache(const SharedRenderPassState& sharedSt
     textures_->lum16_ = manager->CreateColorBuffer({rgFormat, 1, flagFixedBilinear}, {16, 16});
     textures_->lum4_ = manager->CreateColorBuffer({rgFormat, 1, flagFixedBilinear}, {4, 4});
     textures_->lum1_ = manager->CreateColorBuffer({rgFormat, 1, flagFixedNearest}, {1, 1});
-    textures_->adaptedLum_ = manager->CreateColorBuffer({rgFormat, 1, flagFixedNearestPersistent}, {1, 1});
-    textures_->prevAdaptedLum_ = manager->CreateColorBuffer({rgFormat, 1, flagFixedNearest}, {1, 1});
+    textures_->adaptedLum_ = manager->CreateColorBuffer({adaptedFormat, 1, flagFixedNearestPersistent}, {1, 1});
+    textures_->prevAdaptedLum_ = manager->CreateColorBuffer({adaptedFormat, 1, flagFixedNearest}, {1, 1});
 }
 
 void AutoExposurePass::RestorePipelineStateCache(const SharedRenderPassState& sharedState)
@@ -246,6 +249,7 @@ void AutoExposurePass::EvaluateAdaptedLuminance(RenderBufferManager* renderBuffe
     const ShaderResourceDesc shaderResources[] = {{ShaderResources::Albedo, textures_->prevAdaptedLum_->GetTexture()},
         {ShaderResources::Normal, textures_->lum1_->GetTexture()}};
     const ShaderParameterDesc shaderParameters[] = {
+        {"MinMaxExposure", Vector2(parameters_.minExposure_, parameters_.maxExposure_)},
         {"AdaptRate", parameters_.adaptRate_},
     };
 
