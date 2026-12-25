@@ -13,6 +13,9 @@ VERTEX_OUTPUT_HIGHP(vec2 vScreenPos)
         UNIFORM(mediump vec4 cHSVParams)
         UNIFORM(mediump vec4 cColorFilter)
         UNIFORM(mediump vec4 cColorOffset)
+        /// Multiply the dark and the bright parts, mixed by brightness.
+        UNIFORM(mediump vec4 cShadowTint)
+        UNIFORM(mediump vec4 cHighlightTint)
     UNIFORM_BUFFER_END(6, Custom)
 #endif
 
@@ -53,7 +56,10 @@ void main()
     half3 rgb = texture(sAlbedo, vScreenPos).rgb;
     half3 hsv = RGBToHSV(rgb);
     half3 correctedHsv = vec3(fract(hsv.x+cHSVParams.x), hsv.y*cHSVParams.y, ((hsv.z*cHSVParams.z)-0.5)*cHSVParams.w+0.5);
-    half3 correctedRgb = HSVToRGB(correctedHsv) * cColorFilter.rgb + cColorOffset.rgb;
+    half3 correctedRgb = HSVToRGB(correctedHsv);
+    half brightness = clamp(dot(correctedRgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+    correctedRgb *= mix(cShadowTint.rgb, cHighlightTint.rgb, brightness);
+    correctedRgb = correctedRgb * cColorFilter.rgb + cColorOffset.rgb;
     gl_FragColor = vec4(correctedRgb.r, correctedRgb.g, correctedRgb.b, 1.0);
 }
 #endif

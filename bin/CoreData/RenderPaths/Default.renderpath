@@ -122,6 +122,16 @@
 								"key": "HSVParams",
 								"type": "Vector4",
 								"value": "1 1 1 1"
+							},
+							{
+								"key": "ShadowTint",
+								"type": "Vector4",
+								"value": "1 1 1 1"
+							},
+							{
+								"key": "HighlightTint",
+								"type": "Vector4",
+								"value": "1 1 1 1"
 							}
 						]
 					}
