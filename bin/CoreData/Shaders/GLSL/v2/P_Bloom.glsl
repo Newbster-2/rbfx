@@ -12,8 +12,7 @@ VERTEX_OUTPUT_HIGHP(vec2 vTexCoord)
 #ifdef URHO3D_PIXEL_SHADER
 
 UNIFORM_BUFFER_BEGIN(6, Custom)
-    UNIFORM(half3 cLuminanceWeights)
-    UNIFORM(half cIntensity)
+    UNIFORM(half3 cIntensity)
     UNIFORM(vec2 cInputInvSize)
     UNIFORM(half2 cThreshold)
 UNIFORM_BUFFER_END(6, Custom)
@@ -25,7 +24,8 @@ half FilterBrightness(half brightness)
 
 half3 BrightFilter(half3 inputColor)
 {
-    half brightness = dot(inputColor, cLuminanceWeights);
+    // Not luminance: blue is so little of it that a bright blue light would never glow.
+    half brightness = max(inputColor.r, max(inputColor.g, inputColor.b));
     return inputColor * FilterBrightness(brightness);
 }
 

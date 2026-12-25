@@ -26,6 +26,8 @@ static const ea::string minBrightnessName{"Bloom: Min Brightness"};
 static const ea::string maxBrightnessName{"Bloom: Max Brightness"};
 static const ea::string intensityName{"Bloom: Base Intensity"};
 static const ea::string iterationFactorName{"Bloom: Iteration Intensity Factor"};
+static const ea::string innerTintName{"Bloom: Inner Tint"};
+static const ea::string outerTintName{"Bloom: Outer Tint"};
 
 } // namespace
 
@@ -52,6 +54,8 @@ void BloomPass::CollectParameters(StringVariantMap& params) const
     DeclareParameter(maxBrightnessName, Parameters{}.maxBrightness_, params);
     DeclareParameter(intensityName, Parameters{}.intensity_, params);
     DeclareParameter(iterationFactorName, Parameters{}.iterationFactor_, params);
+    DeclareParameter(innerTintName, Parameters{}.innerTint_, params);
+    DeclareParameter(outerTintName, Parameters{}.outerTint_, params);
 }
 
 void BloomPass::InitializeView(RenderPipelineView* view)
@@ -72,6 +76,10 @@ void BloomPass::UpdateParameters(const RenderPipelineSettings& settings, const S
         newParameters.intensity_ = value.GetFloat();
     if (const Variant& value = LoadParameter(iterationFactorName, params); value.GetType() == VAR_FLOAT)
         newParameters.iterationFactor_ = value.GetFloat();
+    if (const Variant& value = LoadParameter(innerTintName, params); value.GetType() == VAR_COLOR)
+        newParameters.innerTint_ = value.GetColor();
+    if (const Variant& value = LoadParameter(outerTintName, params); value.GetType() == VAR_COLOR)
+        newParameters.outerTint_ = value.GetColor();
 
     if (parameters_.numIterations_ != newParameters.numIterations_)
         InvalidateTextureCache();
@@ -95,8 +103,9 @@ void BloomPass::Render(const SharedRenderPassState& sharedState)
 {
     RestorePipelineStateCache(sharedState);
 
-    luminanceWeights_ = sharedState.renderBufferManager_->IsLinearColorSpace()
-        ? Color::LUMINOSITY_LINEAR.ToVector3() : Color::LUMINOSITY_GAMMA.ToVector3();
+    const bool linear = sharedState.renderBufferManager_->IsLinearColorSpace();
+    const Vector3 innerTint = (linear ? parameters_.innerTint_.GammaToLinear() : parameters_.innerTint_).ToVector3();
+    const Vector3 outerTint = (linear ? parameters_.outerTint_.GammaToLinear() : parameters_.outerTint_).ToVector3();
 
     sharedState.renderBufferManager_->SwapColorBuffers(false);
 
@@ -118,7 +127,10 @@ void BloomPass::Render(const SharedRenderPassState& sharedState)
     sharedState.renderBufferManager_->SwapColorBuffers(false);
     sharedState.renderBufferManager_->SetOutputRenderTargets();
     for (unsigned i = 0; i < numIterations; ++i)
-        ApplyBloom(sharedState.renderBufferManager_, textures_[i].final_, intensityMultipliers_[i]);
+    {
+        const Vector3 tint = innerTint.Lerp(outerTint, i / ea::max(numIterations - 1.0f, 1.0f));
+        ApplyBloom(sharedState.renderBufferManager_, textures_[i].final_, tint * intensityMultipliers_[i]);
+    }
 }
 
 void BloomPass::InvalidateTextureCache()
@@ -214,11 +226,10 @@ void BloomPass::BlurTexture(RenderBufferManager* renderBufferManager, RenderBuff
     renderBufferManager->DrawQuad("Blur horizontally", drawParams);
 }
 
-void BloomPass::ApplyBloom(RenderBufferManager* renderBufferManager, RenderBuffer* bloom, float intensity)
+void BloomPass::ApplyBloom(RenderBufferManager* renderBufferManager, RenderBuffer* bloom, const Vector3& intensity)
 {
     const ShaderResourceDesc shaderResources[] = {{ShaderResources::Albedo, bloom->GetTexture()}};
-    const ShaderParameterDesc shaderParameters[] = {
-        {Bloom_LuminanceWeights, luminanceWeights_}, {Bloom_Intensity, intensity}};
+    const ShaderParameterDesc shaderParameters[] = {{Bloom_Intensity, intensity}};
     renderBufferManager->DrawViewportQuad("Apply bloom", pipelineStates_->bloom_, shaderResources, shaderParameters);
 }
 

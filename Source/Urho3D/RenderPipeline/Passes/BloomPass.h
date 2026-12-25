@@ -14,7 +14,6 @@
 namespace Urho3D
 {
 
-URHO3D_SHADER_CONST(Bloom, LuminanceWeights);
 URHO3D_SHADER_CONST(Bloom, Threshold);
 URHO3D_SHADER_CONST(Bloom, InputInvSize);
 URHO3D_SHADER_CONST(Bloom, Intensity);
@@ -46,10 +45,13 @@ protected:
         float maxBrightness_{1.0f};
         float intensity_{1.0f};
         float iterationFactor_{1.0f};
+        /// Tint of the smallest and of the largest blur, those between are mixed. In gamma space.
+        Color innerTint_{Color::WHITE};
+        Color outerTint_{Color::WHITE};
 
         /// Utility operators
         /// @{
-        auto Tie() const { return ea::tie(numIterations_, minBrightness_, maxBrightness_, intensity_, iterationFactor_); }
+        auto Tie() const { return ea::tie(numIterations_, minBrightness_, maxBrightness_, intensity_, iterationFactor_, innerTint_, outerTint_); }
         bool operator==(const Parameters& rhs) const { return Tie() == rhs.Tie(); }
         bool operator!=(const Parameters& rhs) const { return Tie() != rhs.Tie(); }
         /// @}
@@ -63,13 +65,12 @@ protected:
     unsigned GatherBrightRegions(RenderBufferManager* renderBufferManager, RenderBuffer* destination);
     void BlurTexture(RenderBufferManager* renderBufferManager, RenderBuffer* final, RenderBuffer* temporary);
     void CopyTexture(RenderBufferManager* renderBufferManager, RenderBuffer* source, RenderBuffer* destination);
-    void ApplyBloom(RenderBufferManager* renderBufferManager, RenderBuffer* bloom, float intensity);
+    void ApplyBloom(RenderBufferManager* renderBufferManager, RenderBuffer* bloom, const Vector3& intensity);
 
     auto GetShaderParameters(const Vector2& inputInvSize) const
     {
         const float thresholdGap = ea::max(0.01f, parameters_.maxBrightness_ - parameters_.minBrightness_);
         const ShaderParameterDesc result[] = {
-            {Bloom_LuminanceWeights, luminanceWeights_},
             {Bloom_Threshold, Vector2(parameters_.minBrightness_, 1.0f / thresholdGap)},
             {Bloom_InputInvSize, inputInvSize},
         };
@@ -94,7 +95,6 @@ protected:
 
     bool isHDR_{};
     Parameters parameters_;
-    Vector3 luminanceWeights_;
     ea::vector<float> intensityMultipliers_;
 };
 
