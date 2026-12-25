@@ -39,6 +39,8 @@ AmbientOcclusionPass::AmbientOcclusionPass(Context* context)
     : RenderPass(context)
 {
     SetComment(comment);
+    // Transparent geometry in front of a corner is not darkened by it.
+    traits_.isBeforeTransparent_ = true;
 }
 
 void AmbientOcclusionPass::RegisterObject(Context* context)

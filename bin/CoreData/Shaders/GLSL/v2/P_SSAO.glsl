@@ -203,9 +203,11 @@ void main()
     );
 
     // Sample textures at the position
-    vec3 position = SamplePosition(vTexCoord);
-    half3 normal = SampleOrReconstructNormal(position, vTexCoord);
-    half3 noise = DecodeNormal(texture(sAlbedo, vTexCoord / cInputInvSize / 4.0));
+    // Downscaled, the pixel center is between depth texels: use the center of one, or steep surfaces occlude themselves.
+    vec2 texCoord = (floor(vTexCoord / cInputInvSize) + 0.5) * cInputInvSize;
+    vec3 position = SamplePosition(texCoord);
+    half3 normal = SampleOrReconstructNormal(position, texCoord);
+    half3 noise = DecodeNormal(texture(sAlbedo, gl_FragCoord.xy / 4.0));
 
     // Sample points around position
     half weightSum = 0.00001;

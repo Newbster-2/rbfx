@@ -32,8 +32,8 @@ public:
         const StringVariantMap& params);
     /// Perform update that does not invoke any rendering commands.
     void Update(const SharedRenderPassState& sharedState);
-    /// Execute render commands.
-    void Render(const SharedRenderPassState& sharedState);
+    /// Execute render commands of the passes that are (or are not) executed before transparent geometry.
+    void Render(const SharedRenderPassState& sharedState, bool beforeTransparent);
 
     /// Make deep copy of RenderPath.
     SharedPtr<RenderPath> Clone() const;

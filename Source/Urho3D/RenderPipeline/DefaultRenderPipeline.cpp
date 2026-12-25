@@ -411,6 +411,12 @@ void DefaultRenderPipelineView::Render()
     sceneProcessor_->RenderSceneBatches(
         "PostOpaque", camera, postOpaquePass_->GetBaseBatches(), {}, cameraParameters, frameParameters_);
 
+    if (renderPath_)
+    {
+        renderPath_->Render(state_, true);
+        renderBufferManager_->SetOutputRenderTargets();
+    }
+
     if (hasRefraction)
         renderBufferManager_->SwapColorBuffers(true);
 
@@ -450,7 +456,7 @@ void DefaultRenderPipelineView::Render()
     }
 
     if (renderPath_)
-        renderPath_->Render(state_);
+        renderPath_->Render(state_, false);
 
     const bool drawDebugGeometry = settings_.drawDebugGeometry_ && camera->GetDrawDebugGeometry();
     auto debug = fullFrameInfo.scene_->GetComponent<DebugRenderer>();

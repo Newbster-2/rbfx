@@ -22,6 +22,8 @@ struct RenderPassTraits
     bool needReadWriteColorBuffer_{};
     /// Whether it's required that color sampling is at least bilinear.
     bool needBilinearColorSampler_{};
+    /// Whether the pass is executed after opaque geometry and before refraction and transparent geometry, not after everything.
+    bool isBeforeTransparent_{};
 };
 
 /// Render pass, component of render path.

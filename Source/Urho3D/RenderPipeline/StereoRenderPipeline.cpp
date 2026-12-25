@@ -561,6 +561,12 @@ void StereoRenderPipelineView::Render()
     sceneProcessor_->RenderSceneBatches(
         "PostOpaque", camera, postOpaquePass_->GetBaseBatches(), {}, cameraParameters, frameParameters_, 2);
 
+    if (renderPath_)
+    {
+        renderPath_->Render(state_, true);
+        renderBufferManager_->SetOutputRenderTargets();
+    }
+
     if (hasRefraction)
         renderBufferManager_->SwapColorBuffers(true);
 
@@ -600,7 +606,7 @@ void StereoRenderPipelineView::Render()
     const auto outSize = renderBufferManager_->GetOutputSize(); // used for debug view
 
     if (renderPath_)
-        renderPath_->Render(state_);
+        renderPath_->Render(state_, false);
 
     // draw debug geometry into each half
     auto debug = sceneProcessor_->GetFrameInfo().scene_->GetComponent<DebugRenderer>();

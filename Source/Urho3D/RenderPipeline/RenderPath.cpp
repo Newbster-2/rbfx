@@ -71,11 +71,11 @@ void RenderPath::Update(const SharedRenderPassState& sharedState)
     }
 }
 
-void RenderPath::Render(const SharedRenderPassState& sharedState)
+void RenderPath::Render(const SharedRenderPassState& sharedState, bool beforeTransparent)
 {
     for (RenderPass* pass : passes_)
     {
-        if (pass->IsEnabledEffectively())
+        if (pass->IsEnabledEffectively() && pass->GetTraits().isBeforeTransparent_ == beforeTransparent)
             pass->Render(sharedState);
     }
 }
