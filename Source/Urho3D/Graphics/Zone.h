@@ -15,6 +15,19 @@
 namespace Urho3D
 {
 
+/// Glow of the fog and the sky around the sun.
+struct SunGlow
+{
+    /// Color of the sun in gamma space.
+    Color color_{Color::WHITE};
+    /// Direction to the sun in world space.
+    Vector3 direction_{Vector3::UP};
+    /// How much of the color is added straight at the sun, 0 to disable.
+    float strength_{};
+    /// Angle from the sun at which half of the glow is left, in degrees.
+    float width_{20.0f};
+};
+
 /// %Component that describes global rendering properties.
 class URHO3D_API Zone : public Drawable
 {
@@ -53,9 +66,13 @@ public:
     /// Set fog end distance.
     /// @property
     void SetFogEnd(float end);
-    /// Set fog height distance relative to the scene node's world position. Effective only in height fog mode.
+    /// Set fog height distance relative to the scene node's world position. Effective only in height fog mode and for ground fog.
     /// @property
     void SetFogHeight(float height);
+    /// Set ground fog: constant density (per unit, 0 to disable) up to fog height, then falling to 1/e over each falloff.
+    void SetGroundFog(const Color& color, float density, float falloff);
+    /// Set color of the sky overhead. Alpha is how much of it there is, with 0 the sky is of the color of the fog.
+    void SetSkyColor(const Color& color);
     /// Set fog height scale. Effective only in height fog mode.
     /// @property
     void SetFogHeightScale(float scale);
@@ -119,6 +136,23 @@ public:
     /// Return fog end distance.
     /// @property
     float GetFogEnd() const { return fogEnd_; }
+
+    /// Set glow of the fog and the sky around the sun. Not an attribute: it follows a light.
+    void SetSunGlow(const SunGlow& glow) { sunGlow_ = glow; }
+    /// Return glow of the fog and the sky around the sun.
+    const SunGlow& GetSunGlow() const { return sunGlow_; }
+
+    /// Return ground fog color.
+    const Color& GetGroundFogColor() const { return groundFogColor_; }
+
+    /// Return ground fog density.
+    float GetGroundFogDensity() const { return groundFogDensity_; }
+
+    /// Return ground fog falloff.
+    float GetGroundFogFalloff() const { return groundFogFalloff_; }
+
+    /// Return color of the sky overhead.
+    const Color& GetSkyColor() const { return skyColor_; }
 
     /// Return fog height distance relative to the scene node's world position.
     /// @property
@@ -210,6 +244,16 @@ protected:
     float fogHeight_;
     /// Fog height cale.
     float fogHeightScale_;
+    /// Ground fog color.
+    Color groundFogColor_{Color::GRAY};
+    /// Ground fog density.
+    float groundFogDensity_{};
+    /// Ground fog falloff.
+    float groundFogFalloff_{1.0f};
+    /// Color of the sky overhead, alpha is how much of it there is.
+    Color skyColor_{Color::TRANSPARENT_BLACK};
+    /// Glow around the sun.
+    SunGlow sunGlow_;
     /// Zone priority.
     int priority_;
     /// Zone texture.

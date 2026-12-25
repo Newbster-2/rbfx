@@ -30,6 +30,8 @@ struct DrawQuadParams
     bool bindSecondaryColorToDiffuse_{};
     ea::span<const ShaderResourceDesc> resources_;
     ea::span<const ShaderParameterDesc> parameters_;
+    /// Camera whose fog the shader evaluates with _Fog.glsl, if it does.
+    const Camera* fogCamera_{};
 };
 
 /// Controls how DrawTexture[Region] handles Gamma and Linear color space.

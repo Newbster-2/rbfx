@@ -67,6 +67,10 @@ void Zone::RegisterObject(Context* context)
     URHO3D_ATTRIBUTE("Fog End", float, fogEnd_, DEFAULT_FOG_END, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Fog Height", float, fogHeight_, DEFAULT_FOG_HEIGHT, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Fog Height Scale", float, fogHeightScale_, DEFAULT_FOG_HEIGHT_SCALE, AM_DEFAULT);
+    URHO3D_ATTRIBUTE("Ground Fog Color", Color, groundFogColor_, Color::GRAY, AM_DEFAULT);
+    URHO3D_ATTRIBUTE("Ground Fog Density", float, groundFogDensity_, 0.0f, AM_DEFAULT);
+    URHO3D_ATTRIBUTE("Ground Fog Falloff", float, groundFogFalloff_, 1.0f, AM_DEFAULT);
+    URHO3D_ATTRIBUTE("Sky Color", Color, skyColor_, Color::TRANSPARENT_BLACK, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Height Fog Mode", bool, heightFog_, false, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Override Mode", bool, override_, false, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Ambient Gradient", bool, ambientGradient_, false, AM_DEFAULT);
@@ -138,6 +142,18 @@ void Zone::SetFogEnd(float end)
 void Zone::SetFogHeight(float height)
 {
     fogHeight_ = height;
+}
+
+void Zone::SetGroundFog(const Color& color, float density, float falloff)
+{
+    groundFogColor_ = color;
+    groundFogDensity_ = Max(density, 0.0f);
+    groundFogFalloff_ = Max(falloff, 0.0f);
+}
+
+void Zone::SetSkyColor(const Color& color)
+{
+    skyColor_ = color;
 }
 
 void Zone::SetFogHeightScale(float scale)

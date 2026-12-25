@@ -806,4 +806,34 @@ float Camera::GetEffectiveFogEnd() const
     return zone_ ? zone_->GetFogEnd() : M_LARGE_VALUE;
 }
 
+const Color& Camera::GetEffectiveGroundFogColor() const
+{
+    return zone_ && !ownFog_ ? zone_->GetGroundFogColor() : Color::TRANSPARENT_BLACK;
+}
+
+Vector3 Camera::GetEffectiveGroundFog() const
+{
+    if (!zone_ || ownFog_)
+        return {0.0f, 0.0f, 1.0f};
+    // The renderer's default zone has no node.
+    const Node* node = zone_->GetNode();
+    const float height = zone_->GetFogHeight() + (node ? node->GetWorldPosition().y_ : 0.0f);
+    return {zone_->GetGroundFogDensity(), height, zone_->GetGroundFogFalloff()};
+}
+
+const Color& Camera::GetEffectiveSkyColor() const
+{
+    return zone_ && !ownFog_ ? zone_->GetSkyColor() : Color::TRANSPARENT_BLACK;
+}
+
+SunGlow Camera::GetEffectiveSunGlow() const
+{
+    return zone_ && !ownFog_ ? zone_->GetSunGlow() : SunGlow{};
+}
+
+bool Camera::IsSkyVisible() const
+{
+    return GetEffectiveSunGlow().strength_ > 0.0f || GetEffectiveSkyColor().a_ > 0.0f || GetEffectiveGroundFog().x_ > 0.0f;
+}
+
 }

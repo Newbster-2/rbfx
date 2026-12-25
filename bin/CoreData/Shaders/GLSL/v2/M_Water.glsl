@@ -99,9 +99,9 @@ void main()
     const fixed finalAlpha = 1.0;
 
 #ifdef URHO3D_ADDITIVE_BLENDING
-    gl_FragColor = GetFragmentColorAlpha(reflectedColor.rgb, finalAlpha, surfaceData.fogFactor);
+    gl_FragColor = GetFragmentColorAlpha(reflectedColor.rgb, finalAlpha, surfaceData.fog);
 #else
-    half3 waterDepthColor = GetFragmentColor(GammaToLightSpace(cMatDiffColor.rgb), finalAlpha, surfaceData.fogFactor);
+    half3 waterDepthColor = GetFragmentColor(GammaToLightSpace(cMatDiffColor.rgb), finalAlpha, surfaceData.fog);
 
     #ifdef URHO3D_HAS_READABLE_DEPTH
         half depthDelta = surfaceData.backgroundDepth - vWorldDepth - cFadeOffsetScale.x;
@@ -111,7 +111,7 @@ void main()
         surfaceData.backgroundColor = mix(surfaceData.backgroundColor, waterDepthColor, cMatDiffColor.a);
     #endif
 
-    half3 waterColor = GetFragmentColorAlpha(reflectedColor.rgb, 1.0, surfaceData.fogFactor).rgb;
+    half3 waterColor = GetFragmentColorAlpha(reflectedColor.rgb, 1.0, surfaceData.fog).rgb;
     gl_FragColor = vec4(mix(surfaceData.backgroundColor, waterColor, reflectedColor.a), 1.0);
 #endif
 

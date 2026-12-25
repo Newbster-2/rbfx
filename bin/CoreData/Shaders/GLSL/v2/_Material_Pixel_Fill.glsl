@@ -17,9 +17,9 @@
 
 /// =================================== Non-customizable properties ===================================
 
-/// @def Surface_SetFogFactor(surfaceData)
-/// @brief Fill fog factor in SurfaceData.
-/// @param[out] surfaceData.fogFactor
+/// @def Surface_SetFog(surfaceData)
+/// @brief Fill fog in SurfaceData.
+/// @param[out] surfaceData.fog
 
 /// @def Surface_SetEyeVector(surfaceData)
 /// @brief Fill eye vector in SurfaceData.
@@ -30,10 +30,10 @@
 /// @param[out] surfaceData.screenPos
 
 /// @def Surface_SetCommon(surfaceData)
-/// @brief Same as Surface_SetFogFactor, Surface_SetEyeVector, Surface_SetScreenPosition together.
+/// @brief Same as Surface_SetFog, Surface_SetEyeVector, Surface_SetScreenPosition together.
 
-#define Surface_SetFogFactor(surfaceData) \
-    surfaceData.fogFactor = GetFogFactor(vWorldDepth)
+#define Surface_SetFog(surfaceData) \
+    surfaceData.fog = GetFog(vWorldPos, vWorldDepth)
 
 #ifdef URHO3D_PIXEL_NEED_EYE_VECTOR
     #define Surface_SetEyeVector(surfaceData) \
@@ -51,7 +51,7 @@
 
 #define Surface_SetCommon(surfaceData) \
 { \
-    Surface_SetFogFactor(surfaceData); \
+    Surface_SetFog(surfaceData); \
     Surface_SetEyeVector(surfaceData); \
     Surface_SetScreenPosition(surfaceData); \
 }

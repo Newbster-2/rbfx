@@ -31,6 +31,11 @@ namespace ShaderConsts
     URHO3D_SHADER_CONST(Camera, AmbientColor);
     URHO3D_SHADER_CONST(Camera, FogParams);
     URHO3D_SHADER_CONST(Camera, FogColor);
+    URHO3D_SHADER_CONST(Camera, GroundFog);
+    URHO3D_SHADER_CONST(Camera, GroundFogColor);
+    URHO3D_SHADER_CONST(Camera, SkyColor);
+    URHO3D_SHADER_CONST(Camera, SunDirection);
+    URHO3D_SHADER_CONST(Camera, SunGlow);
     URHO3D_SHADER_CONST(Camera, NormalOffsetScale);
 
     URHO3D_SHADER_CONST(Zone, CubemapCenter0);

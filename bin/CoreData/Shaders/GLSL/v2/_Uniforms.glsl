@@ -74,6 +74,22 @@ UNIFORM_BUFFER_BEGIN(1, Camera)
     /// y: Inverted difference between linear depth where fog ends and where fog begins.
     /// zw: Unused.
     UNIFORM(half4 cFogParams)
+    /// Ground fog, constant up to its height and thinner above.
+    /// x: Density per unit, 0 if there is none.
+    /// y: Height in world space.
+    /// z: Inverted height above it at which density falls to 1/e.
+    /// w: Unused.
+    UNIFORM_HIGHP(vec4 cGroundFog)
+    /// rgb: Color of the sky overhead in current color space.
+    /// a: How much of it there is, 0 if the sky is of the color of the fog.
+    UNIFORM(half4 cSkyColor)
+    /// rgb: Light the air scatters towards the camera, looking straight at the sun, in current color space.
+    /// a: Exponent by which it falls off with the angle.
+    UNIFORM(half4 cSunGlow)
+    /// Direction to the sun in world space.
+    UNIFORM(half3 cSunDirection)
+    /// Color of the ground fog in current color space.
+    UNIFORM(half3 cGroundFogColor)
     /// Color of the fog in current color space.
     UNIFORM(half3 cFogColor)
     /// Scale of normal shadow bias.

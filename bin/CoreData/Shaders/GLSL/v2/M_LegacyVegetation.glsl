@@ -74,7 +74,7 @@ void main()
     Surface_ApplySoftFadeOut(surfaceData, vWorldDepth, cFadeOffsetScale);
 
     half3 surfaceColor = GetSurfaceColor(surfaceData);
-    gl_FragColor = GetFragmentColorAlpha(surfaceColor, surfaceData.albedo.a, surfaceData.fogFactor);
+    gl_FragColor = GetFragmentColorAlpha(surfaceColor, surfaceData.albedo.a, surfaceData.fog);
 #endif
 }
 #endif

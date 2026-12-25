@@ -227,6 +227,11 @@
     #endif
 #endif
 
+/// Fog needs world position.
+#if !defined(URHO3D_DEPTH_ONLY_PASS) && !defined(URHO3D_PIXEL_NEED_WORLD_POSITION)
+    #define URHO3D_PIXEL_NEED_WORLD_POSITION
+#endif
+
 /// If pixel shader needs normal, vertex shader needs normal.
 #ifdef URHO3D_PIXEL_NEED_NORMAL
     #ifndef URHO3D_VERTEX_NEED_NORMAL

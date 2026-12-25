@@ -4,8 +4,8 @@
 
 struct SurfaceData
 {
-    /// Fog factor. 0 - fog color, 1 - material color.
-    fixed fogFactor;
+    /// Fog in front of the surface, see GetFog. rgb - light added, a - how much of material color gets through.
+    half4 fog;
 
     /// Perceptual roughness factor (0.5 in case of non-PBR shading)
     half roughness;

@@ -6,6 +6,7 @@
 #include "_DefaultSamplers.glsl"
 #include "_SamplerUtils.glsl"
 #include "_GammaCorrection.glsl"
+#include "_Fog.glsl"
 
 /// Enables better normal reconstruction.
 #define SSAO_QUALITY_MID
@@ -25,6 +26,8 @@ UNIFORM_BUFFER_BEGIN(6, Custom)
     UNIFORM(mat4 cTextureToView)
     /// Converts world space to view space.
     UNIFORM(mat4 cWorldToView)
+    /// Converts view space to world space.
+    UNIFORM_HIGHP(mat4 cViewToWorld)
 
     /// Inverted size of the input depth and normal textures.
     UNIFORM_HIGHP(vec2 cInputInvSize)
@@ -223,6 +226,8 @@ void main()
 
     // Normalize accumulated occlustion and fade it with distance
     half distanceFactor = 1.0 - smoothstep(cFadeDistance.x, cFadeDistance.y, position.z);
+    // What the fog hides has no dark corners.
+    distanceFactor *= GetFog((vec4(position, 1.0) * cViewToWorld).xyz, position.z / cFarClip).a;
     half occlusionFactor = 1.0 - pow(1.0 - occlusionSum / weightSum, cExponent);
     half finalOcclusion = 1.0 - cStrength * distanceFactor * occlusionFactor;
     gl_FragColor = vec4(0.0, 0.0, 0.0, finalOcclusion);

@@ -4,12 +4,14 @@
 
 #include "Urho3D/Precompiled.h"
 
+#include "Urho3D/Graphics/Camera.h"
 #include "Urho3D/Graphics/Geometry.h"
 #include "Urho3D/Graphics/Graphics.h"
 #include "Urho3D/Graphics/GraphicsUtils.h"
 #include "Urho3D/Graphics/Renderer.h"
 #include "Urho3D/Graphics/RenderSurface.h"
 #include "Urho3D/Graphics/Texture2D.h"
+#include "Urho3D/RenderPipeline/BatchRenderer.h"
 #include "Urho3D/RenderPipeline/RenderBufferManager.h"
 #include "Urho3D/RenderPipeline/RenderPipelineDebugger.h"
 #include "Urho3D/RenderPipeline/RenderPipelineDefs.h"
@@ -375,6 +377,13 @@ void RenderBufferManager::DrawQuad(ea::string_view debugComment, const DrawQuadP
         drawQueue_->AddShaderParameter(ShaderConsts::Camera_GBufferOffsets, params.clipToUVOffsetAndScale_);
         drawQueue_->AddShaderParameter(ShaderConsts::Camera_GBufferInvSize, params.invInputSize_);
         drawQueue_->AddShaderParameter(ShaderConsts::Camera_ViewProj, projection);
+        if (params.fogCamera_)
+        {
+            const Vector3 position = params.fogCamera_->GetEffectiveWorldTransform().Translation();
+            drawQueue_->AddShaderParameter(ShaderConsts::Camera_CameraPos, Vector4(position, 0.0f));
+            drawQueue_->AddShaderParameter(ShaderConsts::Camera_FarClip, params.fogCamera_->GetFarClip());
+            AddFogShaderParameters(*drawQueue_, *params.fogCamera_, linearColorSpace_);
+        }
         drawQueue_->CommitShaderParameterGroup(SP_CAMERA);
     }
 

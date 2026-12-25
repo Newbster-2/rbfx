@@ -100,7 +100,7 @@ void main()
         discard;
     }
 
-    gl_FragColor = GetFragmentColorAlpha(surfaceColor, surfaceAlpha, surfaceData.fogFactor);
+    gl_FragColor = GetFragmentColorAlpha(surfaceColor, surfaceAlpha, surfaceData.fog);
     gl_FragData[0].a *= cDecalMask.x;
     gl_FragData[1].a = surfaceAlpha * cDecalMask.y;
     gl_FragData[2].a = surfaceAlpha * cDecalMask.z;

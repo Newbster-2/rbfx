@@ -306,6 +306,30 @@ void DefaultRenderPipelineView::Update(const FrameInfo& frameInfo)
     OnUpdateEnd(this, frameInfo_);
 }
 
+void DefaultRenderPipelineView::RenderSky(const Camera& camera)
+{
+    if (skyPipelineState_ == StaticPipelineStateId::Invalid)
+    {
+        auto graphics = GetSubsystem<Graphics>();
+        GraphicsPipelineStateDesc desc;
+        desc.debugName_ = "Sky";
+        desc.vertexShader_ = graphics->GetShader(VS, "v2/X_Sky", "URHO3D_GEOMETRY_STATIC");
+        desc.pixelShader_ = graphics->GetShader(PS, "v2/X_Sky", "URHO3D_GEOMETRY_STATIC");
+        desc.blendMode_ = BLEND_REPLACE;
+        desc.depthCompareFunction_ = CMP_LESSEQUAL;
+        skyPipelineState_ = renderBufferManager_->CreateQuadPipelineState(desc);
+    }
+
+    const Matrix4 worldToClip = camera.GetGPUProjection() * Matrix4(camera.GetView().RotationMatrix());
+    const ShaderParameterDesc parameters[] = {{"ClipToRay", worldToClip.Inverse()}};
+
+    DrawQuadParams params;
+    params.pipelineStateId_ = skyPipelineState_;
+    params.parameters_ = parameters;
+    params.fogCamera_ = &camera;
+    renderBufferManager_->DrawQuad("Sky", params);
+}
+
 void DefaultRenderPipelineView::Render()
 {
     URHO3D_PROFILE("ExecuteRenderPipeline");
@@ -408,6 +432,8 @@ void DefaultRenderPipelineView::Render()
         "OpaqueBase", camera, opaquePass_->GetBaseBatches(), {}, cameraParameters, frameParameters_);
     sceneProcessor_->RenderSceneBatches(
         "OpaqueLight", camera, opaquePass_->GetLightBatches(), {}, cameraParameters, frameParameters_);
+    if (camera->IsSkyVisible())
+        RenderSky(*camera);
     sceneProcessor_->RenderSceneBatches(
         "PostOpaque", camera, postOpaquePass_->GetBaseBatches(), {}, cameraParameters, frameParameters_);
 

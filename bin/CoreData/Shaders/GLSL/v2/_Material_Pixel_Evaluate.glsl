@@ -103,8 +103,8 @@ half3 GetSurfaceColor(SurfaceData surfaceData)
 #endif
 
 #ifdef URHO3D_GBUFFER_PASS
-    gl_FragData[1] = vec4(surfaceData.fogFactor * surfaceData.albedo.rgb, 0.0);
-    gl_FragData[2] = vec4(surfaceData.fogFactor * surfaceData.specular, surfaceData.roughness);
+    gl_FragData[1] = vec4(surfaceData.fog.a * surfaceData.albedo.rgb, 0.0);
+    gl_FragData[2] = vec4(surfaceData.fog.a * surfaceData.specular, surfaceData.roughness);
     gl_FragData[3] = vec4(surfaceData.normal * 0.5 + 0.5, 0.0);
 #elif defined(URHO3D_LIGHT_PASS)
     surfaceColor += CalculateDirectLighting(surfaceData);

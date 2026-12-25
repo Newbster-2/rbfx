@@ -56,6 +56,7 @@ protected:
     void SendViewEvent(StringHash eventType);
     void ApplySettings();
     void UpdateRenderOutputFlags();
+    void RenderSky(const Camera& camera);
 
 private:
     SharedPtr<RenderPath> originalRenderPath_;
@@ -91,6 +92,7 @@ private:
     SharedPtr<UnorderedScenePass> deferredDecalPass_;
     SharedPtr<BackToFrontScenePass> alphaPass_;
     SharedPtr<BackToFrontScenePass> postAlphaPass_;
+    StaticPipelineStateId skyPipelineState_{};
 
     SharedPtr<RenderBuffer> outlineBuffer_;
     SharedPtr<OutlineScenePass> outlineScenePass_;

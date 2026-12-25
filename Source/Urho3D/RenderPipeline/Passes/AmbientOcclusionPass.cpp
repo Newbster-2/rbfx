@@ -246,6 +246,7 @@ void AmbientOcclusionPass::EvaluateAO(RenderBufferManager* renderBufferManager, 
         {"ViewToTexture"_sh, viewToTextureSpace},
         {"TextureToView"_sh, textureToViewSpace},
         {"WorldToView"_sh, worldToViewSpaceCorrected},
+        {"ViewToWorld"_sh, worldToViewSpaceCorrected.Inverse()},
     };
 
     const ShaderResourceDesc shaderResources[] = {
@@ -257,6 +258,7 @@ void AmbientOcclusionPass::EvaluateAO(RenderBufferManager* renderBufferManager, 
     drawParams.resources_ = shaderResources;
     drawParams.parameters_ = shaderParameters;
     drawParams.clipToUVOffsetAndScale_ = renderBufferManager->GetDefaultClipToUVSpaceOffsetAndScale();
+    drawParams.fogCamera_ = camera;
 
     renderBufferManager->SetRenderTargets(nullptr, {textures_->currentTarget_});
     if (normalBuffer_)

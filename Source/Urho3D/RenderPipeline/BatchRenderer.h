@@ -20,6 +20,9 @@ class DrawCommandQueue;
 class InstancingBuffer;
 class ShadowSplitProcessor;
 
+/// Add camera shader parameters used by _Fog.glsl, except position and far clip.
+void AddFogShaderParameters(DrawCommandQueue& drawQueue, const Camera& camera, bool linearColorSpace);
+
 /// Common parameters of batch rendering
 struct BatchRenderingContext
 {

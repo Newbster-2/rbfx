@@ -32,6 +32,34 @@
 namespace Urho3D
 {
 
+void AddFogShaderParameters(DrawCommandQueue& drawQueue, const Camera& camera, bool linearColorSpace)
+{
+    const auto toLightSpace = [&](const Color& color) { return linearColorSpace ? color.GammaToLinear() : color; };
+
+    const float farClip = camera.GetFarClip();
+    float fogStart = Min(camera.GetEffectiveFogStart(), farClip);
+    const float fogEnd = Min(camera.GetEffectiveFogEnd(), farClip);
+    if (fogStart >= fogEnd * (1.0f - M_LARGE_EPSILON))
+        fogStart = fogEnd * (1.0f - M_LARGE_EPSILON);
+    const float fogRange = Max(fogEnd - fogStart, M_EPSILON);
+
+    const Vector3 groundFog = camera.GetEffectiveGroundFog();
+    const float falloff = Max(groundFog.z_, 0.01f);
+
+    drawQueue.AddShaderParameter(ShaderConsts::Camera_FogParams, Vector4(fogEnd / farClip, farClip / fogRange, 0.0f, 0.0f));
+    drawQueue.AddShaderParameter(ShaderConsts::Camera_FogColor, toLightSpace(camera.GetEffectiveFogColor()));
+    drawQueue.AddShaderParameter(ShaderConsts::Camera_GroundFog, Vector4(groundFog.x_, groundFog.y_, 1.0f / falloff, 0.0f));
+    drawQueue.AddShaderParameter(ShaderConsts::Camera_GroundFogColor, toLightSpace(camera.GetEffectiveGroundFogColor()));
+    drawQueue.AddShaderParameter(ShaderConsts::Camera_SkyColor, toLightSpace(camera.GetEffectiveSkyColor()));
+
+    const SunGlow glow = camera.GetEffectiveSunGlow();
+    // Half of it is left at its width.
+    const float exponent = glow.strength_ > 0.0f ? Ln(0.5f) / Ln(Cos(Clamp(glow.width_, 1.0f, 89.0f))) : 0.0f;
+    const Vector3 glowColor = toLightSpace(glow.color_).ToVector3() * glow.strength_;
+    drawQueue.AddShaderParameter(ShaderConsts::Camera_SunGlow, Vector4(glowColor, exponent));
+    drawQueue.AddShaderParameter(ShaderConsts::Camera_SunDirection, glow.direction_);
+}
+
 namespace
 {
 
@@ -70,23 +98,6 @@ Vector4 GetCameraDepthReconstructParameter(const Camera& camera)
         -nearClip / (farClip - nearClip),
         camera.IsOrthographic() ? 1.0f : 0.0f,
         camera.IsOrthographic() ? 0.0f : 1.0f
-    };
-}
-
-/// Return shader parameter for zone fog.
-Vector4 GetFogParameter(const Camera& camera)
-{
-    const float farClip = camera.GetFarClip();
-    float fogStart = Min(camera.GetEffectiveFogStart(), farClip);
-    float fogEnd = Min(camera.GetEffectiveFogEnd(), farClip);
-    if (fogStart >= fogEnd * (1.0f - M_LARGE_EPSILON))
-        fogStart = fogEnd * (1.0f - M_LARGE_EPSILON);
-    const float fogRange = Max(fogEnd - fogStart, M_EPSILON);
-    return {
-        fogEnd / farClip,
-        farClip / fogRange,
-        0.0f,
-        0.0f
     };
 }
 
@@ -591,12 +602,9 @@ private:
         if (enabled_.colorOutput_)
         {
             const Color ambientColorGamma = camera_.GetEffectiveAmbientColor() * camera_.GetEffectiveAmbientBrightness();
-            const Color& fogColorGamma = camera_.GetEffectiveFogColor();
             drawQueue_.AddShaderParameter(ShaderConsts::Camera_AmbientColor,
                 enabled_.linearColorSpace_ ? ambientColorGamma.GammaToLinear() : ambientColorGamma);
-            drawQueue_.AddShaderParameter(ShaderConsts::Camera_FogColor,
-                enabled_.linearColorSpace_ ? fogColorGamma.GammaToLinear() : fogColorGamma);
-            drawQueue_.AddShaderParameter(ShaderConsts::Camera_FogParams, GetFogParameter(camera_));
+            AddFogShaderParameters(drawQueue_, camera_, enabled_.linearColorSpace_);
         }
     }
 
