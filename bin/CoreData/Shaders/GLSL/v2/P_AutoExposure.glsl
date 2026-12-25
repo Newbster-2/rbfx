@@ -15,7 +15,7 @@ VERTEX_OUTPUT_HIGHP(vec2 vScreenPos)
 UNIFORM_BUFFER_BEGIN(6, Custom)
     UNIFORM(vec2 cInputInvSize)
     UNIFORM(vec2 cMinMaxExposure)
-    UNIFORM(float cAdaptRate)
+    UNIFORM(vec2 cAdaptRate) // x: toward bright, y: toward dark
 UNIFORM_BUFFER_END(6, Custom)
 
 float GatherAvgLum(sampler2D texSampler, vec2 texCoord)
@@ -76,13 +76,14 @@ void main()
 #endif
 
 #ifdef ADAPTLUMINANCE
-    // Fades in stops, so that brighter and darker take the same time, and only within what Min and Max can show,
+    // Fades in stops, which look even toward bright and dark, and only within what Min and Max can show,
     // so that it starts at once. A luminance and the exposure it gives are each other's GetExposure(GetEV100()).
     float darkest = GetExposure(GetEV100(max(cMinMaxExposure.y, 0.001)));
     float brightest = GetExposure(GetEV100(max(cMinMaxExposure.x, 0.001)));
     float previousStops = log2(clamp(texture(sAlbedo, vTexCoord).r, darkest, brightest));
     float currentStops = log2(clamp(texture(sNormal, vTexCoord).r, darkest, brightest));
-    gl_FragColor.r = exp2(mix(currentStops, previousStops, exp(-cDeltaTime * cAdaptRate)));
+    float adaptRate = currentStops > previousStops ? cAdaptRate.x : cAdaptRate.y;
+    gl_FragColor.r = exp2(mix(currentStops, previousStops, exp(-cDeltaTime * adaptRate)));
 #endif
 
 #ifdef EXPOSURE

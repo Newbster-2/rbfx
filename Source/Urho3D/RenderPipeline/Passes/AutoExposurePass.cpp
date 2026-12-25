@@ -25,7 +25,8 @@ static const ea::string comment{"Adjust exposure of the camera within specified 
 static const ea::string autoExposureName{"Exposure: Automatic"};
 static const ea::string minExposureName{"Exposure: Min"};
 static const ea::string maxExposureName{"Exposure: Max"};
-static const ea::string adaptRateName{"Exposure: Adapt Rate"};
+static const ea::string adaptRateBrightName{"Exposure: Adapt Rate Bright"};
+static const ea::string adaptRateDarkName{"Exposure: Adapt Rate Dark"};
 
 } // namespace
 
@@ -49,7 +50,8 @@ void AutoExposurePass::CollectParameters(StringVariantMap& params) const
     DeclareParameter(autoExposureName, Parameters{}.autoExposure_, params);
     DeclareParameter(minExposureName, Parameters{}.minExposure_, params);
     DeclareParameter(maxExposureName, Parameters{}.maxExposure_, params);
-    DeclareParameter(adaptRateName, Parameters{}.adaptRate_, params);
+    DeclareParameter(adaptRateBrightName, Parameters{}.adaptRateBright_, params);
+    DeclareParameter(adaptRateDarkName, Parameters{}.adaptRateDark_, params);
 }
 
 void AutoExposurePass::InitializeView(RenderPipelineView* view)
@@ -74,8 +76,10 @@ void AutoExposurePass::UpdateParameters(const RenderPipelineSettings& settings, 
         newParameters.minExposure_ = value.GetFloat();
     if (const Variant& value = LoadParameter(maxExposureName, params); value.GetType() == VAR_FLOAT)
         newParameters.maxExposure_ = value.GetFloat();
-    if (const Variant& value = LoadParameter(adaptRateName, params); value.GetType() == VAR_FLOAT)
-        newParameters.adaptRate_ = value.GetFloat();
+    if (const Variant& value = LoadParameter(adaptRateBrightName, params); value.GetType() == VAR_FLOAT)
+        newParameters.adaptRateBright_ = value.GetFloat();
+    if (const Variant& value = LoadParameter(adaptRateDarkName, params); value.GetType() == VAR_FLOAT)
+        newParameters.adaptRateDark_ = value.GetFloat();
 
     if (parameters_.autoExposure_ != newParameters.autoExposure_)
     {
@@ -250,7 +254,7 @@ void AutoExposurePass::EvaluateAdaptedLuminance(RenderBufferManager* renderBuffe
         {ShaderResources::Normal, textures_->lum1_->GetTexture()}};
     const ShaderParameterDesc shaderParameters[] = {
         {"MinMaxExposure", Vector2(parameters_.minExposure_, parameters_.maxExposure_)},
-        {"AdaptRate", parameters_.adaptRate_},
+        {"AdaptRate", Vector2(parameters_.adaptRateBright_, parameters_.adaptRateDark_)},
     };
 
     DrawQuadParams drawParams;

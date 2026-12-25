@@ -37,7 +37,8 @@
 		</attribute>
 		<attribute name="Render Path Parameters">
 			<variant name="SSAO: Near Distance" type="Float" value="0.500000" />
-			<variant name="Exposure: Adapt Rate" type="Float" value="0.600000" />
+			<variant name="Exposure: Adapt Rate Bright" type="Float" value="2.000000" />
+			<variant name="Exposure: Adapt Rate Dark" type="Float" value="1.000000" />
 			<variant name="Exposure: Min" type="Float" value="1.000000" />
 			<variant name="Bloom: Max Brightness" type="Float" value="1.000000" />
 			<variant name="SSAO: Normal Threshold" type="Float" value="0.200000" />

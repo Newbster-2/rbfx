@@ -38,11 +38,12 @@ protected:
         bool autoExposure_{};
         float minExposure_{1.0f};
         float maxExposure_{3.0f};
-        float adaptRate_{0.6f};
+        float adaptRateBright_{2.0f};
+        float adaptRateDark_{1.0f};
 
         /// Utility operators
         /// @{
-        auto Tie() const { return ea::tie(autoExposure_, minExposure_, maxExposure_, adaptRate_); }
+        auto Tie() const { return ea::tie(autoExposure_, minExposure_, maxExposure_, adaptRateBright_, adaptRateDark_); }
         bool operator==(const Parameters& rhs) const { return Tie() == rhs.Tie(); }
         bool operator!=(const Parameters& rhs) const { return Tie() != rhs.Tie(); }
         /// @}
