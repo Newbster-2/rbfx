@@ -28,6 +28,7 @@ static const StringVector modeMetadata{
     "Reinhard",
     "ReinhardWhite",
     "Uncharted2",
+    "Shoulder",
 };
 
 } // namespace
@@ -97,6 +98,7 @@ void ToneMappingPass::RestoreCache(const SharedRenderPassState& sharedState)
     case Mode::Reinhard: defines += "REINHARD "; break;
     case Mode::ReinhardWhite: defines += "REINHARDWHITE "; break;
     case Mode::Uncharted2: defines += "UNCHARTED2 "; break;
+    case Mode::Shoulder: defines += "SHOULDER "; break;
     default: break;
     }
 

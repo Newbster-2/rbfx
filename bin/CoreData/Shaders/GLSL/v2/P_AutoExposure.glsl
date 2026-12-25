@@ -92,8 +92,9 @@ void main()
         float exposure = cMinMaxExposure.x;
     #endif
 
-    const float whitePoint = 4.0;
-    gl_FragColor = vec4(min(color * exposure, vec3(whitePoint, whitePoint, whitePoint)), 1.0);
+    // Far above what a tone curve tells apart: only against broken pixels, so bloom sees how bright a light is.
+    const float limit = 64.0;
+    gl_FragColor = vec4(min(color * exposure, vec3(limit, limit, limit)), 1.0);
 #endif
 }
 #endif

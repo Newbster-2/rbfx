@@ -24,6 +24,7 @@ public:
         Reinhard,
         ReinhardWhite,
         Uncharted2,
+        Shoulder,
 
         Count
     };

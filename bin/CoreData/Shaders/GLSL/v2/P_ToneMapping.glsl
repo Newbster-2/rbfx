@@ -36,6 +36,14 @@ vec3 Uncharted2(vec3 x)
     return ((x*(A*x + C*B) + D*E) / (x*(A*x + B) + D*F)) - E/F;
 }
 
+/// Leaves colors as they are up to 0.76, then rolls each channel off toward 1: a bright orange goes yellow, then white
+vec3 Shoulder(vec3 x)
+{
+    const float start = 0.76;
+    const float range = 1.0 - start;
+    return mix(x, 1.0 - range * range / (max(x, start) + range - start), step(start, x));
+}
+
 #endif
 
 #ifdef URHO3D_VERTEX_SHADER
@@ -62,6 +70,9 @@ void main()
 #ifdef UNCHARTED2
     const vec3 whiteScale = 1.0 / Uncharted2(vec3(4.0));
     finalColor = Uncharted2(finalColor) * whiteScale;
+#endif
+#ifdef SHOULDER
+    finalColor = Shoulder(finalColor);
 #endif
 
     gl_FragColor = vec4(LinearToGammaSpace(finalColor), 1.0);
