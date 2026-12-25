@@ -328,7 +328,7 @@ void DefaultRenderPipelineView::Render()
 
     sceneProcessor_->PrepareDrawablesBeforeRendering();
     sceneProcessor_->PrepareInstancingBuffer();
-    sceneProcessor_->RenderShadowMaps();
+    sceneProcessor_->RenderShadowMaps(frameParameters_);
 
     Camera* camera = fullFrameInfo.camera_;
     const Color fogColorInGammaSpace = camera->GetEffectiveFogColor();

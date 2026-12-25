@@ -60,7 +60,7 @@ public:
     virtual void Update();
     void PrepareInstancingBuffer();
     void PrepareDrawablesBeforeRendering();
-    void RenderShadowMaps();
+    void RenderShadowMaps(ea::span<const ShaderParameterDesc> frameParameters = {});
     void RenderSceneBatches(ea::string_view debugName, Camera* camera,
         const PipelineBatchGroup<PipelineBatchByState>& batchGroup,
         ea::span<const ShaderResourceDesc> globalResources = {},

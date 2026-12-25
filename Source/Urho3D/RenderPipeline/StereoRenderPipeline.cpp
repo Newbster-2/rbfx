@@ -535,7 +535,7 @@ void StereoRenderPipelineView::Render()
 
     sceneProcessor_->PrepareDrawablesBeforeRendering();
     sceneProcessor_->PrepareInstancingBuffer();
-    sceneProcessor_->RenderShadowMaps();
+    sceneProcessor_->RenderShadowMaps(frameParameters_);
 
     Camera* camera = sceneProcessor_->GetFrameInfo().camera_;
     const Color fogColorInGammaSpace = sceneProcessor_->GetFrameInfo().camera_->GetEffectiveFogColor();

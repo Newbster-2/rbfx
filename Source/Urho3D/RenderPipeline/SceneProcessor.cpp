@@ -345,7 +345,7 @@ void SceneProcessor::PrepareDrawablesBeforeRendering()
     drawableProcessor_->UpdateGeometries();
 }
 
-void SceneProcessor::RenderShadowMaps()
+void SceneProcessor::RenderShadowMaps(ea::span<const ShaderParameterDesc> frameParameters)
 {
     if (!settings_.enableShadows_)
         return;
@@ -372,7 +372,9 @@ void SceneProcessor::RenderShadowMaps()
             }
 
             drawQueue_->Reset();
-            batchRenderer_->RenderBatches({ *drawQueue_, split }, split.GetShadowBatches());
+            BatchRenderingContext ctx{ *drawQueue_, split };
+            ctx.frameParameters_ = frameParameters;
+            batchRenderer_->RenderBatches(ctx, split.GetShadowBatches());
             shadowMapAllocator_->BeginShadowMapRendering(split.GetShadowMap());
             renderContext_->Execute(drawQueue_);
 
