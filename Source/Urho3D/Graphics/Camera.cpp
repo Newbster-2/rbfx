@@ -821,6 +821,11 @@ Vector3 Camera::GetEffectiveGroundFog() const
     return {zone_->GetGroundFogDensity(), height, zone_->GetGroundFogFalloff()};
 }
 
+GroundFogWaves Camera::GetEffectiveGroundFogWaves() const
+{
+    return zone_ && !ownFog_ ? zone_->GetGroundFogWaves() : GroundFogWaves{};
+}
+
 const Color& Camera::GetEffectiveSkyColor() const
 {
     return zone_ && !ownFog_ ? zone_->GetSkyColor() : Color::TRANSPARENT_BLACK;

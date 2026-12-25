@@ -16,6 +16,7 @@ namespace Urho3D
 {
 
 class Zone;
+struct GroundFogWaves;
 struct SunGlow;
 
 static const float DEFAULT_NEARCLIP = 0.1f;
@@ -306,6 +307,8 @@ public:
     const Color& GetEffectiveGroundFogColor() const;
     /// Return effective ground fog density, height in world space and falloff considering current zone. None if camera has its own fog.
     Vector3 GetEffectiveGroundFog() const;
+    /// Return effective waves of the density of ground fog considering current zone. None if camera has its own fog.
+    GroundFogWaves GetEffectiveGroundFogWaves() const;
     /// Return effective color of the sky overhead considering current zone. Alpha is 0 if camera has its own fog.
     const Color& GetEffectiveSkyColor() const;
     /// Return effective glow around the sun considering current zone. Strength is 0 if camera has its own fog.

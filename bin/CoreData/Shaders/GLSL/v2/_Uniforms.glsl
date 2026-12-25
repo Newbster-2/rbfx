@@ -80,6 +80,10 @@ UNIFORM_BUFFER_BEGIN(1, Camera)
     /// z: Inverted height above it at which density falls to 1/e.
     /// w: Unused.
     UNIFORM_HIGHP(vec4 cGroundFog)
+    /// Four waves of its density: multiplied by world position (w is 1), gives the phase of each.
+    UNIFORM_HIGHP(mat4 cGroundFogWaves)
+    /// Height of each wave, 1 is the density itself.
+    UNIFORM_HIGHP(vec4 cGroundFogWaveHeights)
     /// rgb: Color of the sky overhead in current color space.
     /// a: How much of it there is, 0 if the sky is of the color of the fog.
     UNIFORM(half4 cSkyColor)

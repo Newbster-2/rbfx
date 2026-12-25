@@ -49,6 +49,9 @@ void AddFogShaderParameters(DrawCommandQueue& drawQueue, const Camera& camera, b
     drawQueue.AddShaderParameter(ShaderConsts::Camera_FogParams, Vector4(fogEnd / farClip, farClip / fogRange, 0.0f, 0.0f));
     drawQueue.AddShaderParameter(ShaderConsts::Camera_FogColor, toLightSpace(camera.GetEffectiveFogColor()));
     drawQueue.AddShaderParameter(ShaderConsts::Camera_GroundFog, Vector4(groundFog.x_, groundFog.y_, 1.0f / falloff, 0.0f));
+    const GroundFogWaves waves = camera.GetEffectiveGroundFogWaves();
+    drawQueue.AddShaderParameter(ShaderConsts::Camera_GroundFogWaves, waves.waves_);
+    drawQueue.AddShaderParameter(ShaderConsts::Camera_GroundFogWaveHeights, waves.heights_);
     drawQueue.AddShaderParameter(ShaderConsts::Camera_GroundFogColor, toLightSpace(camera.GetEffectiveGroundFogColor()));
     drawQueue.AddShaderParameter(ShaderConsts::Camera_SkyColor, toLightSpace(camera.GetEffectiveSkyColor()));
 

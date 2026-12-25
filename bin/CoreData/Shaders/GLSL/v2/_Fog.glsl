@@ -28,13 +28,22 @@ half3 GetAirColor(half3 direction)
 
 /// Evaluate how much light gets through the ground fog along the ray from camera.
 /// Density is constant up to the height of the fog and falls off exponentially above, so the integral is exact.
+/// Its waves are averaged over the part of the ray within the fog, exactly too: no steps, so no rings, however far it goes.
 float GetGroundFogFactor(vec3 ray)
 {
     // Integral of the density by height, from the height of the fog. Falloff is inverted. A level ray is taken as slightly tilted.
-    float height = abs(ray.y) < 0.05 ? 0.05 : ray.y;
+    float height = abs(ray.y) < 0.01 ? 0.01 : ray.y;
     vec2 ends = vec2(0.0, height) + (STEREO_VAR(cCameraPos).y - cGroundFog.y);
     vec2 thickness = min(ends, 0.0) + (1.0 - exp(-max(ends, 0.0) * cGroundFog.z)) / cGroundFog.z;
-    return exp(-cGroundFog.x * (thickness.y - thickness.x) / height * length(ray));
+
+    // As if the fog ended one falloff above its height, or above the lowest end of a ray that is higher: as much fog as there is.
+    float top = max(min(ends.x, ends.y), 0.0) + 1.0 / cGroundFog.z;
+    vec2 part = clamp((min(ends, top) - ends.x) / height, 0.0, 1.0);
+    vec4 middle = vec4(STEREO_VAR(cCameraPos).xyz + ray * (part.x + part.y) * 0.5, 1.0) * cGroundFogWaves;
+    vec4 reach = max(abs(vec4(ray * (part.y - part.x) * 0.5, 0.0) * cGroundFogWaves), 0.001);
+    float waves = max(1.0 + dot(cGroundFogWaveHeights, sin(middle) * sin(reach) / reach), 0.0);
+
+    return exp(-cGroundFog.x * waves * (thickness.y - thickness.x) / height * length(ray));
 }
 
 /// Evaluate all fog between the camera and world position at given linear depth.

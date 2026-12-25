@@ -28,6 +28,15 @@ struct SunGlow
     float width_{20.0f};
 };
 
+/// Waves of the density of ground fog.
+struct GroundFogWaves
+{
+    /// A wave in each row: radians per unit of world space, phase.
+    Matrix4 waves_{Matrix4::ZERO};
+    /// Height of each wave, 1 is the density itself.
+    Vector4 heights_;
+};
+
 /// %Component that describes global rendering properties.
 class URHO3D_API Zone : public Drawable
 {
@@ -142,6 +151,11 @@ public:
     /// Return glow of the fog and the sky around the sun.
     const SunGlow& GetSunGlow() const { return sunGlow_; }
 
+    /// Set waves of the density of ground fog. Not an attribute: they move.
+    void SetGroundFogWaves(const GroundFogWaves& waves) { groundFogWaves_ = waves; }
+    /// Return waves of the density of ground fog.
+    const GroundFogWaves& GetGroundFogWaves() const { return groundFogWaves_; }
+
     /// Return ground fog color.
     const Color& GetGroundFogColor() const { return groundFogColor_; }
 
@@ -254,6 +268,8 @@ protected:
     Color skyColor_{Color::TRANSPARENT_BLACK};
     /// Glow around the sun.
     SunGlow sunGlow_;
+    /// Waves of the density of ground fog.
+    GroundFogWaves groundFogWaves_;
     /// Zone priority.
     int priority_;
     /// Zone texture.
