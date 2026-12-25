@@ -82,6 +82,8 @@ public:
     void SetGroundFog(const Color& color, float density, float falloff);
     /// Set color of the sky overhead. Alpha is how much of it there is, with 0 the sky is of the color of the fog.
     void SetSkyColor(const Color& color);
+    /// Set whether the zone texture is seen as the sky. Fog hides it at the horizon.
+    void SetSkyTextureVisible(bool visible) { skyTextureVisible_ = visible; }
     /// Set fog height scale. Effective only in height fog mode.
     /// @property
     void SetFogHeightScale(float scale);
@@ -167,6 +169,9 @@ public:
 
     /// Return color of the sky overhead.
     const Color& GetSkyColor() const { return skyColor_; }
+
+    /// Return whether the zone texture is seen as the sky.
+    bool IsSkyTextureVisible() const { return skyTextureVisible_; }
 
     /// Return fog height distance relative to the scene node's world position.
     /// @property
@@ -266,6 +271,8 @@ protected:
     float groundFogFalloff_{1.0f};
     /// Color of the sky overhead, alpha is how much of it there is.
     Color skyColor_{Color::TRANSPARENT_BLACK};
+    /// Whether the zone texture is seen as the sky.
+    bool skyTextureVisible_{};
     /// Glow around the sun.
     SunGlow sunGlow_;
     /// Waves of the density of ground fog.

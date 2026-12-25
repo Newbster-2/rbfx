@@ -13,6 +13,7 @@
 #include "Urho3D/Graphics/GraphicsEvents.h"
 #include "Urho3D/Graphics/OutlineGroup.h"
 #include "Urho3D/Graphics/Renderer.h"
+#include "Urho3D/Graphics/TextureCube.h"
 #include "Urho3D/Graphics/Viewport.h"
 #include "Urho3D/Input/Input.h"
 #include "Urho3D/RenderAPI/RenderDevice.h"
@@ -308,23 +309,37 @@ void DefaultRenderPipelineView::Update(const FrameInfo& frameInfo)
 
 void DefaultRenderPipelineView::RenderSky(const Camera& camera)
 {
-    if (skyPipelineState_ == StaticPipelineStateId::Invalid)
+    TextureCube* skyTexture = camera.GetEffectiveSkyTexture();
+    const unsigned variant = !skyTexture ? 0 : skyTexture->GetSRGB() || skyTexture->GetLinear() ? 2 : 1;
+    StaticPipelineStateId& pipelineState = skyPipelineStates_[variant];
+    if (pipelineState == StaticPipelineStateId::Invalid)
     {
         auto graphics = GetSubsystem<Graphics>();
         GraphicsPipelineStateDesc desc;
         desc.debugName_ = "Sky";
-        desc.vertexShader_ = graphics->GetShader(VS, "v2/X_Sky", "URHO3D_GEOMETRY_STATIC");
-        desc.pixelShader_ = graphics->GetShader(PS, "v2/X_Sky", "URHO3D_GEOMETRY_STATIC");
+        ea::string defines = "URHO3D_GEOMETRY_STATIC";
+        if (skyTexture)
+        {
+            defines += Format(" URHO3D_TEXTURE_SKY={}", variant);
+            if (renderBufferManager_->IsLinearColorSpace())
+                defines += " URHO3D_GAMMA_CORRECTION";
+            desc.samplers_.Add("Sky", SamplerStateDesc::Trilinear());
+        }
+        desc.vertexShader_ = graphics->GetShader(VS, "v2/X_Sky", defines);
+        desc.pixelShader_ = graphics->GetShader(PS, "v2/X_Sky", defines);
         desc.blendMode_ = BLEND_REPLACE;
         desc.depthCompareFunction_ = CMP_LESSEQUAL;
-        skyPipelineState_ = renderBufferManager_->CreateQuadPipelineState(desc);
+        pipelineState = renderBufferManager_->CreateQuadPipelineState(desc);
     }
 
     const Matrix4 worldToClip = camera.GetGPUProjection() * Matrix4(camera.GetView().RotationMatrix());
     const ShaderParameterDesc parameters[] = {{"ClipToRay", worldToClip.Inverse()}};
 
+    const ShaderResourceDesc resources[] = {{"Sky", skyTexture}};
+
     DrawQuadParams params;
-    params.pipelineStateId_ = skyPipelineState_;
+    params.pipelineStateId_ = pipelineState;
+    params.resources_ = resources;
     params.parameters_ = parameters;
     params.fogCamera_ = &camera;
     renderBufferManager_->DrawQuad("Sky", params);

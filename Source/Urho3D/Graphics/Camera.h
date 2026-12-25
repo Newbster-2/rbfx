@@ -15,6 +15,7 @@
 namespace Urho3D
 {
 
+class TextureCube;
 class Zone;
 struct GroundFogWaves;
 struct SunGlow;
@@ -311,6 +312,8 @@ public:
     GroundFogWaves GetEffectiveGroundFogWaves() const;
     /// Return effective color of the sky overhead considering current zone. Alpha is 0 if camera has its own fog.
     const Color& GetEffectiveSkyColor() const;
+    /// Return cubemap seen as the sky considering current zone. Null if there is none or if camera has its own fog.
+    TextureCube* GetEffectiveSkyTexture() const;
     /// Return effective glow around the sun considering current zone. Strength is 0 if camera has its own fog.
     SunGlow GetEffectiveSunGlow() const;
     /// Return whether the background looks different depending on direction.

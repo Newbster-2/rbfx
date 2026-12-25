@@ -92,7 +92,8 @@ private:
     SharedPtr<UnorderedScenePass> deferredDecalPass_;
     SharedPtr<BackToFrontScenePass> alphaPass_;
     SharedPtr<BackToFrontScenePass> postAlphaPass_;
-    StaticPipelineStateId skyPipelineState_{};
+    /// Without sky texture, with one in gamma space, with one in linear space.
+    ea::array<StaticPipelineStateId, 3> skyPipelineStates_{};
 
     SharedPtr<RenderBuffer> outlineBuffer_;
     SharedPtr<OutlineScenePass> outlineScenePass_;

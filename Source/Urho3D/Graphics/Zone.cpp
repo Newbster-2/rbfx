@@ -71,6 +71,7 @@ void Zone::RegisterObject(Context* context)
     URHO3D_ATTRIBUTE("Ground Fog Density", float, groundFogDensity_, 0.0f, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Ground Fog Falloff", float, groundFogFalloff_, 1.0f, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Sky Color", Color, skyColor_, Color::TRANSPARENT_BLACK, AM_DEFAULT);
+    URHO3D_ATTRIBUTE("Is Sky Texture Visible", bool, skyTextureVisible_, false, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Height Fog Mode", bool, heightFog_, false, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Override Mode", bool, override_, false, AM_DEFAULT);
     URHO3D_ATTRIBUTE("Ambient Gradient", bool, ambientGradient_, false, AM_DEFAULT);

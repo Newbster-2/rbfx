@@ -10,6 +10,7 @@
 #include "Urho3D/Graphics/DebugRenderer.h"
 #include "Urho3D/Graphics/Drawable.h"
 #include "Urho3D/Graphics/Graphics.h"
+#include "Urho3D/Graphics/TextureCube.h"
 #include "Urho3D/Graphics/Zone.h"
 #include "Urho3D/Scene/Node.h"
 
@@ -831,6 +832,13 @@ const Color& Camera::GetEffectiveSkyColor() const
     return zone_ && !ownFog_ ? zone_->GetSkyColor() : Color::TRANSPARENT_BLACK;
 }
 
+TextureCube* Camera::GetEffectiveSkyTexture() const
+{
+    if (!zone_ || ownFog_ || !zone_->IsSkyTextureVisible() || !zone_->GetZoneTexture())
+        return nullptr;
+    return zone_->GetZoneTexture()->Cast<TextureCube>();
+}
+
 SunGlow Camera::GetEffectiveSunGlow() const
 {
     return zone_ && !ownFog_ ? zone_->GetSunGlow() : SunGlow{};
@@ -838,7 +846,8 @@ SunGlow Camera::GetEffectiveSunGlow() const
 
 bool Camera::IsSkyVisible() const
 {
-    return GetEffectiveSunGlow().strength_ > 0.0f || GetEffectiveSkyColor().a_ > 0.0f || GetEffectiveGroundFog().x_ > 0.0f;
+    return GetEffectiveSunGlow().strength_ > 0.0f || GetEffectiveSkyColor().a_ > 0.0f || GetEffectiveGroundFog().x_ > 0.0f
+        || GetEffectiveSkyTexture();
 }
 
 }
