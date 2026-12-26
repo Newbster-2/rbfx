@@ -160,6 +160,8 @@ struct URHO3D_API SourceBatch
     GeometryType geometryType_{GEOM_STATIC};
     /// Lightmap UV scale and offset.
     Vector4* lightmapScaleOffset_{};
+    /// Whether there is one lightmap UV scale and offset for each world transform. Needs instancing.
+    bool lightmapPerInstance_{};
     /// Lightmap texture index.
     unsigned lightmapIndex_{};
 
@@ -319,6 +321,12 @@ public:
     /// @property
     bool IsOccludee() const { return occludee_; }
 
+    /// Set whether another drawable, e.g. StaticModelGroup, draws this one too.
+    /// It is then skipped by views and shadows, and still found by other queries, e.g. raycasts. Not serialized.
+    void SetDrawnInGroup(bool enable) { drawnInGroup_ = enable; }
+    /// Return whether another drawable draws this one too.
+    bool IsDrawnInGroup() const { return drawnInGroup_; }
+
     /// Return global illumination type.
     GlobalIlluminationType GetGlobalIlluminationType() const { return giType_; }
 
@@ -437,6 +445,8 @@ protected:
     bool occluder_;
     /// Occludee flag.
     bool occludee_;
+    /// Whether another drawable draws this one.
+    bool drawnInGroup_{};
     /// Octree update queued flag.
     bool updateQueued_;
     /// Zone inconclusive or dirtied flag.

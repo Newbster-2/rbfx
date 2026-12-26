@@ -59,6 +59,8 @@ void StaticModelGroup::ApplyAttributes()
     }
 
     instanceNodes_.clear();
+    instanceLightmaps_.clear();
+    UpdateBatchesLightmaps();
 
     Scene* scene = GetScene();
     if (scene)
@@ -170,6 +172,16 @@ void StaticModelGroup::UpdateBatches(const FrameInfo& frame)
         batches_[0].numWorldTransforms_ = numWorldTransforms_;
     }
 
+    if (instanceLightmaps_.size() == instanceNodes_.size() && numWorldTransforms_ > 0)
+    {
+        for (SourceBatch& batch : batches_)
+        {
+            batch.lightmapPerInstance_ = batch.lightmapScaleOffset_ != nullptr;
+            if (batch.lightmapPerInstance_)
+                batch.lightmapScaleOffset_ = &lightmaps_[0];
+        }
+    }
+
     float scale = worldBoundingBox.Size().DotProduct(DOT_SCALE);
     float newLodDistance = frame.camera_->GetLodDistance(distance_, scale, lodBias_);
 
@@ -266,6 +278,14 @@ void StaticModelGroup::AddInstanceNode(Node* node)
     UpdateNumTransforms();
 }
 
+void StaticModelGroup::AddInstanceNode(Node* node, const Vector4& lightmapScaleOffset)
+{
+    const unsigned oldSize = instanceNodes_.size();
+    AddInstanceNode(node);
+    if (instanceNodes_.size() != oldSize)
+        instanceLightmaps_.push_back(lightmapScaleOffset);
+}
+
 void StaticModelGroup::RemoveInstanceNode(Node* node)
 {
     if (!node)
@@ -277,6 +297,8 @@ void StaticModelGroup::RemoveInstanceNode(Node* node)
         return;
 
     node->RemoveListener(this);
+    if (instanceLightmaps_.size() == instanceNodes_.size())
+        instanceLightmaps_.erase(instanceLightmaps_.begin() + (i - instanceNodes_.begin()));
     instanceNodes_.erase(i);
     UpdateNumTransforms();
 }
@@ -291,6 +313,8 @@ void StaticModelGroup::RemoveAllInstanceNodes()
     }
 
     instanceNodes_.clear();
+    instanceLightmaps_.clear();
+    UpdateBatchesLightmaps();
     UpdateNumTransforms();
 }
 
@@ -360,6 +384,8 @@ void StaticModelGroup::OnWorldBoundingBoxUpdate()
             continue;
 
         const Matrix3x4& worldTransform = node->GetWorldTransform();
+        if (i < instanceLightmaps_.size())
+            lightmaps_[index] = instanceLightmaps_[i];
         worldTransforms_[index++] = worldTransform;
         worldBox.Merge(boundingBox_.Transformed(worldTransform));
     }
@@ -374,6 +400,7 @@ void StaticModelGroup::OnWorldBoundingBoxUpdate()
 void StaticModelGroup::UpdateNumTransforms()
 {
     worldTransforms_.resize(instanceNodes_.size());
+    lightmaps_.resize(instanceNodes_.size());
     numWorldTransforms_ = 0; // Correct amount will be during world bounding box update
     nodeIDsDirty_ = true;
 

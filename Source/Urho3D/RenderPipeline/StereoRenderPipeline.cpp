@@ -57,7 +57,7 @@ public:
         while (start != end)
         {
             Drawable* drawable = *start++;
-            if ((drawable->GetDrawableFlags() & drawableFlags_) && (drawable->GetViewMask() & viewMask_))
+            if (!drawable->IsDrawnInGroup() && (drawable->GetDrawableFlags() & drawableFlags_) && (drawable->GetViewMask() & viewMask_))
             {
                 const auto bb = drawable->GetWorldBoundingBox();
                 if (inside || frustums_[0].IsInsideFast(bb) || frustums_[1].IsInsideFast(bb))
@@ -132,7 +132,7 @@ public:
         {
             Drawable* drawable = *start++;
 
-            if ((drawable->GetDrawableFlags() & drawableFlags_) && (drawable->GetViewMask() & viewMask_))
+            if (!drawable->IsDrawnInGroup() && (drawable->GetDrawableFlags() & drawableFlags_) && (drawable->GetViewMask() & viewMask_))
             {
                 const auto bb = drawable->GetWorldBoundingBox();
                 if (inside || frustums_[0].IsInsideFast(bb) || frustums_[1].IsInsideFast(bb))

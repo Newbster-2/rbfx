@@ -439,6 +439,7 @@ void StaticModel::UpdateBatchesLightmaps()
             batches_[i].lightmapIndex_ = lightmapIndex_;
             batches_[i].geometryType_ = GEOM_STATIC;
             batches_[i].lightmapScaleOffset_ = &lightmapScaleOffset_;
+            batches_[i].lightmapPerInstance_ = false;
         }
     }
     else
@@ -447,6 +448,7 @@ void StaticModel::UpdateBatchesLightmaps()
         {
             batches_[i].geometryType_ = GEOM_STATIC;
             batches_[i].lightmapScaleOffset_ = nullptr;
+            batches_[i].lightmapPerInstance_ = false;
         }
     }
 }

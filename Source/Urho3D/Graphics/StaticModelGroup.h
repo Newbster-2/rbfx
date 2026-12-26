@@ -37,6 +37,9 @@ public:
 
     /// Add an instance scene node. It does not need any drawable components of its own.
     void AddInstanceNode(Node* node);
+    /// Add an instance scene node with its own place in the lightmap. Either all or none of the instances should have it.
+    /// Lightmap itself is shared, see SetBakeLightmap and SetLightmapIndex.
+    void AddInstanceNode(Node* node, const Vector4& lightmapScaleOffset);
     /// Remove an instance scene node.
     void RemoveInstanceNode(Node* node);
     /// Remove all instance scene nodes.
@@ -72,6 +75,10 @@ private:
     ea::vector<WeakPtr<Node> > instanceNodes_;
     /// World transforms of valid (existing and visible) instances.
     ea::vector<Matrix3x4> worldTransforms_;
+    /// Lightmap scale and offset of instance nodes. Empty if not used.
+    ea::vector<Vector4> instanceLightmaps_;
+    /// Lightmap scale and offset of valid instances.
+    ea::vector<Vector4> lightmaps_;
     /// IDs of instance nodes for serialization.
     mutable VariantVector nodeIDsAttr_;
     /// Number of valid instance node transforms.

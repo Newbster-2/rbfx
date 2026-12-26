@@ -69,6 +69,7 @@ LightGeometryQueryResult PointLightGeometryQuery::IsLitOrShadowCaster(Drawable* 
     const bool isForwardLit = isLit && (geometryFlags & GeometryRenderFlag::ForwardLit);
     const bool isShadowCaster = shadowCasters_ && isInside
         && drawable->GetCastShadows()
+        && !drawable->IsDrawnInGroup()
         && (drawable->GetViewMask() & shadowViewMask_)
         && (drawable->GetShadowMask() & lightMask_);
     return { isLit, isForwardLit, isShadowCaster };
@@ -117,6 +118,7 @@ LightGeometryQueryResult SpotLightGeometryQuery::IsLitOrShadowCaster(Drawable* d
     const bool isForwardLit = isLit && (geometryFlags & GeometryRenderFlag::ForwardLit);
     const bool isShadowCaster = shadowCasters_ && isInside
         && drawable->GetCastShadows()
+        && !drawable->IsDrawnInGroup()
         && (drawable->GetViewMask() & shadowViewMask_)
         && (drawable->GetShadowMask() & lightMask_);
     return { isLit, isForwardLit, isShadowCaster };
@@ -141,6 +143,7 @@ void DirectionalLightShadowCasterQuery::TestDrawables(Drawable** start, Drawable
 bool DirectionalLightShadowCasterQuery::IsShadowCaster(Drawable* drawable, bool inside) const
 {
     return drawable->GetCastShadows()
+        && !drawable->IsDrawnInGroup()
         && (drawable->GetDrawableFlags() & drawableFlags_)
         && (drawable->GetViewMask() & viewMask_)
         && (drawable->GetShadowMask() & lightMask_)

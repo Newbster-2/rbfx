@@ -81,6 +81,8 @@ public:
     /// Intersection test for an octant.
     Intersection TestOctant(const BoundingBox& box, bool inside) override
     {
+        if (!buffer_)
+            return FrustumOctreeQuery::TestOctant(box, inside);
         if (inside)
             return buffer_->IsVisible(box) ? INSIDE : OUTSIDE;
         else
@@ -97,6 +99,8 @@ public:
     {
         for (Drawable* drawable : MakeIteratorRange(start, end))
         {
+            if (drawable->IsDrawnInGroup())
+                continue;
             if ((drawable->GetDrawableFlags() & drawableFlags_) && (drawable->GetViewMask() & viewMask_))
             {
                 if (inside || frustum_.IsInsideFast(drawable->GetWorldBoundingBox()))
@@ -105,7 +109,7 @@ public:
         }
     }
 
-    /// Occlusion buffer.
+    /// Occlusion buffer. Null if there is no occlusion.
     OcclusionBuffer* buffer_;
 };
 
@@ -287,19 +291,11 @@ void SceneProcessor::Update()
     }
 
     // Collect visible drawables
-    if (currentOcclusionBuffer_)
     {
         URHO3D_PROFILE("QueryVisibleDrawables");
         OccludedFrustumOctreeQuery query(drawables_, frustum,
             currentOcclusionBuffer_, DRAWABLE_GEOMETRY | DRAWABLE_LIGHT, frameInfo_.camera_->GetPrimaryViewMask());
         frameInfo_.octree_->GetDrawables(query);
-    }
-    else
-    {
-        URHO3D_PROFILE("QueryVisibleDrawables");
-        FrustumOctreeQuery drawableQuery(drawables_, frustum,
-            DRAWABLE_GEOMETRY | DRAWABLE_LIGHT, frameInfo_.camera_->GetPrimaryViewMask());
-        frameInfo_.octree_->GetDrawables(drawableQuery);
     }
 
     // Process drawables

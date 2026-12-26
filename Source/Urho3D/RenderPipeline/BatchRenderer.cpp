@@ -167,7 +167,10 @@ public:
         {
             // Ambient of lightmapped objects comes from the Zone only: it is shared by the draw call, see AddSharedAmbientToDrawQueue.
             if (isLightmapUsed)
-                instancingBuffer.SetElements(sourceBatch.lightmapScaleOffset_ ? sourceBatch.lightmapScaleOffset_ : &Vector4::ZERO, 3, 1);
+            {
+                const Vector4* scaleOffset = sourceBatch.lightmapScaleOffset_ ? sourceBatch.lightmapScaleOffset_ : &Vector4::ZERO;
+                instancingBuffer.SetElements(scaleOffset + (sourceBatch.lightmapPerInstance_ ? instanceIndex : 0), 3, 1);
+            }
             else if (ambientMode_ == DrawableAmbientMode::Flat)
                 instancingBuffer.SetElements(&ambientValueFlat_, 3, 1);
             else if (ambientMode_ == DrawableAmbientMode::Directional)
