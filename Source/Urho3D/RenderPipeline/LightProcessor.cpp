@@ -294,7 +294,9 @@ void LightProcessor::InitializeShadowSplits(DrawableProcessor* drawableProcessor
     {
         const FrameInfo& frameInfo = drawableProcessor->GetFrameInfo();
         Camera* cullCamera = frameInfo.camera_;
-        const auto activeSplits = GetActiveSplits(light_, cullCamera->GetNearClip(), cullCamera->GetFarClip());
+        const float maxDistance = drawableProcessor->GetSettings().directionalShadowDistance_;
+        const float farClip = maxDistance > 0.0f ? ea::min(cullCamera->GetFarClip(), maxDistance) : cullCamera->GetFarClip();
+        const auto activeSplits = GetActiveSplits(light_, cullCamera->GetNearClip(), farClip);
 
         numActiveSplits_ = activeSplits.size();
         for (unsigned i = 0; i < numActiveSplits_; ++i)
@@ -445,7 +447,8 @@ void LightProcessor::CookShaderParameters(Camera* cullCamera, const DrawableProc
 
         const CascadeParameters& parameters = light_->GetShadowCascade();
         const float viewFarClip = cullCamera->GetFarClip();
-        const float shadowRange = parameters.GetShadowRange();
+        const float maxDistance = settings.directionalShadowDistance_;
+        const float shadowRange = maxDistance > 0.0f ? ea::min(parameters.GetShadowRange(), maxDistance) : parameters.GetShadowRange();
         const float fadeStart = parameters.fadeStart_ * shadowRange / viewFarClip;
         const float fadeEnd = shadowRange / viewFarClip;
         const float fadeRange = fadeEnd - fadeStart;

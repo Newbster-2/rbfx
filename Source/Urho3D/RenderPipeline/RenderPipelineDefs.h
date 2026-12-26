@@ -325,6 +325,8 @@ struct DrawableProcessorSettings
     unsigned maxPixelLights_{ 4 };
     unsigned pcfKernelSize_{ 1 };
     float normalOffsetScale_{1.0f};
+    /// Directional lights cast no shadows farther from the camera than this, however far their splits go. 0 if unlimited.
+    float directionalShadowDistance_{0.0f};
     LightProcessorCacheSettings lightProcessorCache_;
 
     /// Utility operators
@@ -344,6 +346,7 @@ struct DrawableProcessorSettings
         maxPixelLights_ = Clamp(maxPixelLights_, 0u, 256u);
         pcfKernelSize_ = Clamp(pcfKernelSize_, 1u, 5u);
         normalOffsetScale_ = ea::max(0.0f, normalOffsetScale_);
+        directionalShadowDistance_ = ea::max(0.0f, directionalShadowDistance_);
 
         // Kernel size of 4 is not supported
         if (pcfKernelSize_ == 4)
@@ -357,7 +360,8 @@ struct DrawableProcessorSettings
             && maxPixelLights_ == rhs.maxPixelLights_
             && pcfKernelSize_ == rhs.pcfKernelSize_
             && lightProcessorCache_ == rhs.lightProcessorCache_
-            && normalOffsetScale_ == rhs.normalOffsetScale_;
+            && normalOffsetScale_ == rhs.normalOffsetScale_
+            && directionalShadowDistance_ == rhs.directionalShadowDistance_;
     }
 
     bool operator!=(const DrawableProcessorSettings& rhs) const { return !(*this == rhs); }
