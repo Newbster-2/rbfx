@@ -245,15 +245,30 @@ bool ElementText::GenerateLine(String& line, int& line_length, float& line_width
 					const int token_max_size = int(next_token_begin - token_begin);
 					bool force_loop_break_after_next = false;
 
-					// @performance: Can be made much faster. Use string width heuristics and logarithmic search.
-					for (int i = token_max_size - 1; i > 0; --i)
-					{
+					const auto build_partial_token = [&](int size) {
 						token.clear();
 						next_token_begin = token_begin;
-						const char* partial_string_end = StringUtilities::SeekBackwardUTF8(token_begin + i, token_begin);
-						BuildToken(token, next_token_begin, partial_string_end, line.empty() && trim_whitespace_prefix, collapse_white_space,
-							break_at_endline, text_transform_property, decode_escape_characters);
+						const char* partial_string_end = StringUtilities::SeekBackwardUTF8(token_begin + size, token_begin);
+						if (partial_string_end != token_begin)
+							BuildToken(token, next_token_begin, partial_string_end, line.empty() && trim_whitespace_prefix, collapse_white_space,
+								break_at_endline, text_transform_property, decode_escape_characters);
 						token_width = font_engine_interface->GetStringWidth(font_face_handle, token, letter_spacing, previous_codepoint);
+					};
+
+					// Binary search for about how much fits: one character at a time freezes on a word of thousands.
+					int fitting_size = 0;
+					int overflowing_size = token_max_size;
+					while (overflowing_size - fitting_size > 1)
+					{
+						const int size = fitting_size + (overflowing_size - fitting_size) / 2;
+						build_partial_token(size);
+						(token_width <= max_token_width ? fitting_size : overflowing_size) = size;
+					}
+
+					// Then one at a time from just above: a cut escape code ("&l") can be wider than the whole one ("&lt;", at most 6 bytes).
+					for (int i = Math::Min(overflowing_size + 6, token_max_size - 1); i > 0; --i)
+					{
+						build_partial_token(i);
 
 						if (force_loop_break_after_next || token_width <= max_token_width)
 						{
