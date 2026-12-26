@@ -134,6 +134,12 @@ public:
             && pipelineBatch.geometry_->IsInstanced(pipelineBatch.geometryType_);
     }
 
+    /// Return whether the shader expects lightmap. Same condition as for URHO3D_HAS_LIGHTMAP.
+    static bool IsLightmapUsed(const PipelineBatch& pipelineBatch)
+    {
+        return pipelineBatch.drawable_->GetGlobalIlluminationType() == GlobalIlluminationType::UseLightMap;
+    }
+
     /// Set batch ambient lighting.
     void SetBatchAmbient(const LightAccumulator& lightAccumulator)
     {
@@ -153,13 +159,16 @@ public:
 
     /// Add uniforms to instancing buffer for instanced batches.
     void AddBatchesToInstancingBuffer(InstancingBuffer& instancingBuffer,
-        const SourceBatch& sourceBatch, unsigned instanceIndex)
+        const SourceBatch& sourceBatch, unsigned instanceIndex, bool isLightmapUsed)
     {
         instancingBuffer.AddInstance();
         instancingBuffer.SetElements(&sourceBatch.worldTransform_[instanceIndex], 0, 3);
         if (ambientEnabled_)
         {
-            if (ambientMode_ == DrawableAmbientMode::Flat)
+            // Ambient of lightmapped objects comes from the Zone only: it is shared by the draw call, see AddSharedAmbientToDrawQueue.
+            if (isLightmapUsed)
+                instancingBuffer.SetElements(sourceBatch.lightmapScaleOffset_ ? sourceBatch.lightmapScaleOffset_ : &Vector4::ZERO, 3, 1);
+            else if (ambientMode_ == DrawableAmbientMode::Flat)
                 instancingBuffer.SetElements(&ambientValueFlat_, 3, 1);
             else if (ambientMode_ == DrawableAmbientMode::Directional)
                 instancingBuffer.SetElements(ambientValueSH_, 3, 7);
@@ -174,20 +183,7 @@ public:
             return;
 
         if (ambientEnabled_)
-        {
-            if (ambientMode_ == DrawableAmbientMode::Flat)
-                drawQueue.AddShaderParameter(ShaderConsts::Object_Ambient, ambientValueFlat_);
-            else if (ambientMode_ == DrawableAmbientMode::Directional)
-            {
-                drawQueue.AddShaderParameter(ShaderConsts::Object_SHAr, ambientValueSH_->Ar_);
-                drawQueue.AddShaderParameter(ShaderConsts::Object_SHAg, ambientValueSH_->Ag_);
-                drawQueue.AddShaderParameter(ShaderConsts::Object_SHAb, ambientValueSH_->Ab_);
-                drawQueue.AddShaderParameter(ShaderConsts::Object_SHBr, ambientValueSH_->Br_);
-                drawQueue.AddShaderParameter(ShaderConsts::Object_SHBg, ambientValueSH_->Bg_);
-                drawQueue.AddShaderParameter(ShaderConsts::Object_SHBb, ambientValueSH_->Bb_);
-                drawQueue.AddShaderParameter(ShaderConsts::Object_SHC, ambientValueSH_->C_);
-            }
-        }
+            AddAmbientToDrawQueue(drawQueue);
 
         switch (sourceBatch.geometryType_)
         {
@@ -218,7 +214,33 @@ public:
         drawQueue.CommitShaderParameterGroup(SP_OBJECT);
     }
 
+    /// Add ambient lighting shared by instanced batches with lightmaps.
+    void AddSharedAmbientToDrawQueue(DrawCommandQueue& drawQueue)
+    {
+        if (!drawQueue.BeginShaderParameterGroup(SP_OBJECT, true))
+            return;
+
+        AddAmbientToDrawQueue(drawQueue);
+        drawQueue.CommitShaderParameterGroup(SP_OBJECT);
+    }
+
 private:
+    void AddAmbientToDrawQueue(DrawCommandQueue& drawQueue) const
+    {
+        if (ambientMode_ == DrawableAmbientMode::Flat)
+            drawQueue.AddShaderParameter(ShaderConsts::Object_Ambient, ambientValueFlat_);
+        else if (ambientMode_ == DrawableAmbientMode::Directional)
+        {
+            drawQueue.AddShaderParameter(ShaderConsts::Object_SHAr, ambientValueSH_->Ar_);
+            drawQueue.AddShaderParameter(ShaderConsts::Object_SHAg, ambientValueSH_->Ag_);
+            drawQueue.AddShaderParameter(ShaderConsts::Object_SHAb, ambientValueSH_->Ab_);
+            drawQueue.AddShaderParameter(ShaderConsts::Object_SHBr, ambientValueSH_->Br_);
+            drawQueue.AddShaderParameter(ShaderConsts::Object_SHBg, ambientValueSH_->Bg_);
+            drawQueue.AddShaderParameter(ShaderConsts::Object_SHBb, ambientValueSH_->Bb_);
+            drawQueue.AddShaderParameter(ShaderConsts::Object_SHC, ambientValueSH_->C_);
+        }
+    }
+
     const bool instancingEnabled_;
     const bool ambientEnabled_;
     const DrawableAmbientMode ambientMode_;
@@ -363,18 +385,25 @@ private:
         }
     }
 
-    void CheckDirtyLightmap(const SourceBatch& sourceBatch)
+    void CheckDirtyLightmap(const PipelineBatch& pipelineBatch, const SourceBatch& sourceBatch,
+        const LightAccumulator& lightAccumulator)
     {
-        dirty_.lightmapConstants_ = current_.lightmapScaleOffset_ != sourceBatch.lightmapScaleOffset_;
-        if (!dirty_.lightmapConstants_)
-            return;
+        // An instance has its scale and offset in the instancing buffer, and shares the ambient lighting with the draw call.
+        const bool isInstanced = objectParameterBuilder_.IsBatchInstanced(pipelineBatch);
+        const bool isLightmapUsed = ObjectParameterBuilder::IsLightmapUsed(pipelineBatch);
 
-        current_.lightmapScaleOffset_ = sourceBatch.lightmapScaleOffset_;
+        const Vector4* scaleOffset = isInstanced ? nullptr : sourceBatch.lightmapScaleOffset_;
+        dirty_.lightmapConstants_ = current_.lightmapScaleOffset_ != scaleOffset;
+        current_.lightmapScaleOffset_ = scaleOffset;
 
-        Texture2D* lightmapTexture = current_.lightmapScaleOffset_
+        const SphericalHarmonicsDot9* sharedAmbient = isInstanced && isLightmapUsed ? &lightAccumulator.sphericalHarmonics_ : nullptr;
+        dirty_.sharedAmbient_ = current_.sharedAmbient_ != sharedAmbient && (!current_.sharedAmbient_ || !sharedAmbient
+            || memcmp(current_.sharedAmbient_, sharedAmbient, sizeof(SphericalHarmonicsDot9)) != 0);
+        current_.sharedAmbient_ = sharedAmbient;
+
+        Texture2D* lightmapTexture = sourceBatch.lightmapScaleOffset_ && (isLightmapUsed || !isInstanced)
             ? scene_.GetLightmapTexture(sourceBatch.lightmapIndex_)
             : nullptr;
-
         dirty_.lightmapTextures_ = current_.lightmapTexture_ != lightmapTexture;
         current_.lightmapTexture_ = lightmapTexture;
     }
@@ -772,7 +801,7 @@ private:
         if (enabled_.ambientLighting_)
         {
             CheckDirtyReflectionProbe(*lightAccumulator);
-            CheckDirtyLightmap(sourceBatch);
+            CheckDirtyLightmap(pipelineBatch, sourceBatch, *lightAccumulator);
         }
 
         const unsigned numBatchInstances = pipelineBatch.geometryType_ == GEOM_STATIC
@@ -799,6 +828,12 @@ private:
 
             if (objectParameterBuilder_.IsBatchInstanced(pipelineBatch))
             {
+                if (enabled_.ambientLighting_ && current_.sharedAmbient_)
+                {
+                    objectParameterBuilder_.SetBatchAmbient(*lightAccumulator);
+                    objectParameterBuilder_.AddSharedAmbientToDrawQueue(drawQueue_);
+                }
+
                 instancingGroup_.count_ = numBatchInstances;
                 instancingGroup_.start_ = instanceIndex_;
                 instancingGroup_.geometry_ = current_.geometry_;
@@ -865,10 +900,11 @@ private:
         bool material_{};
         bool geometry_{};
         bool reflectionProbe_{};
+        bool sharedAmbient_{};
 
         bool IsStateDirty() const
         {
-            return pipelineState_ || material_ || geometry_ || reflectionProbe_;
+            return pipelineState_ || material_ || geometry_ || reflectionProbe_ || sharedAmbient_;
         }
         /// @}
 
@@ -923,6 +959,7 @@ private:
 
         Texture* lightmapTexture_{};
         const Vector4* lightmapScaleOffset_{};
+        const SphericalHarmonicsDot9* sharedAmbient_{};
 
         Material* material_{};
         Geometry* geometry_{};
@@ -1071,6 +1108,7 @@ void BatchRenderer::PrepareInstancingBufferImpl(PipelineBatchGroup<T>& batches)
             continue;
 
         const SourceBatch& sourceBatch = pipelineBatch.GetSourceBatch();
+        const bool isLightmapUsed = ObjectParameterBuilder::IsLightmapUsed(pipelineBatch);
         if (objectParameterBuilder.IsAmbientEnabled())
         {
             const LightAccumulator& lightAccumulator = drawableProcessor_->GetGeometryLighting(pipelineBatch.drawableIndex_);
@@ -1078,7 +1116,7 @@ void BatchRenderer::PrepareInstancingBufferImpl(PipelineBatchGroup<T>& batches)
         }
 
         for (unsigned i = 0; i < sourceBatch.numWorldTransforms_; ++i)
-            objectParameterBuilder.AddBatchesToInstancingBuffer(*instancingBuffer_, sourceBatch, i);
+            objectParameterBuilder.AddBatchesToInstancingBuffer(*instancingBuffer_, sourceBatch, i, isLightmapUsed);
         batches.numInstances_ += sourceBatch.numWorldTransforms_;
     }
 }

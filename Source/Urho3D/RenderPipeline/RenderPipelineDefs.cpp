@@ -120,9 +120,7 @@ void RenderPipelineSettings::PropagateImpliedSettings()
         instancingBuffer_.firstInstancingTexCoord_ = 4;
         switch (sceneProcessor_.ambientMode_)
         {
-        case DrawableAmbientMode::Constant:
-            instancingBuffer_.numInstancingTexCoords_ = 3;
-            break;
+        case DrawableAmbientMode::Constant: // One for lightmap scale and offset, as they take the place of ambient.
         case DrawableAmbientMode::Flat:
             instancingBuffer_.numInstancingTexCoords_ = 3 + 1;
             break;

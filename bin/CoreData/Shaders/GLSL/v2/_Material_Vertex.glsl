@@ -54,7 +54,10 @@ void Vertex_SetTransform(VertexTransform vertexTransform, half normalScale)
     #define Vertex_SetTexCoord(uOffset, vOffset)
 #endif
 
-#ifdef URHO3D_PIXEL_NEED_LIGHTMAP_UV
+#if defined(URHO3D_PIXEL_NEED_LIGHTMAP_UV) && defined(URHO3D_INSTANCING)
+    #define Vertex_SetLightMapTexCoord(scaleOffset) \
+        vTexCoord2 = iTexCoord1 * iTexCoord7.xy + iTexCoord7.zw;
+#elif defined(URHO3D_PIXEL_NEED_LIGHTMAP_UV)
     #define Vertex_SetLightMapTexCoord(scaleOffset) \
         vTexCoord2 = iTexCoord1 * scaleOffset.xy + scaleOffset.zw;
 #else

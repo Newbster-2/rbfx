@@ -437,7 +437,7 @@ void StaticModel::UpdateBatchesLightmaps()
         for (unsigned i = 0; i < batches_.size(); ++i)
         {
             batches_[i].lightmapIndex_ = lightmapIndex_;
-            batches_[i].geometryType_ = GEOM_STATIC_NOINSTANCING;
+            batches_[i].geometryType_ = GEOM_STATIC;
             batches_[i].lightmapScaleOffset_ = &lightmapScaleOffset_;
         }
     }
