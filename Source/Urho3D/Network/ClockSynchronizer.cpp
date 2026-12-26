@@ -109,11 +109,11 @@ ea::string ClockSynchronizerMessage::ToString() const
 ClockSynchronizer::ClockSynchronizer(unsigned pingIntervalMs, unsigned maxPingMs, unsigned clockBufferSize,
     unsigned pingBufferSize, ea::function<unsigned()> getTimestamp)
     : getTimestamp_(getTimestamp)
-    , localToRemote_{clockBufferSize}
     , roundTripDelay_{pingBufferSize}
     , pingIntervalMs_{pingIntervalMs}
     , maxPingMs_{maxPingMs}
 {
+    clockSamples_.set_capacity(clockBufferSize);
 }
 
 unsigned ClockSynchronizer::GetTimestamp() const
@@ -128,12 +128,15 @@ void ClockSynchronizer::UpdateClocks(
     const unsigned offset2 = remoteSent - localReceived;
     const auto delta = static_cast<int>(offset2 - offset1);
     const unsigned offset = offset1 + delta / 2;
-    localToRemote_.AddValue(offset);
 
     const unsigned outerDelay = localReceived - localSent;
     const unsigned innerDelay = remoteSent - remoteReceived;
     const unsigned delay = outerDelay - ea::min(outerDelay, innerDelay);
     roundTripDelay_.AddValue(delay);
+
+    clockSamples_.push_back(ClockSample{offset, delay});
+    const auto isFaster = [](const ClockSample& a, const ClockSample& b) { return a.roundTripDelay_ < b.roundTripDelay_; };
+    localToRemote_ = ea::min_element(clockSamples_.begin(), clockSamples_.end(), isFaster)->localToRemote_;
 }
 
 void ClockSynchronizer::ProcessMessage(const ClockSynchronizerMessage& msg)

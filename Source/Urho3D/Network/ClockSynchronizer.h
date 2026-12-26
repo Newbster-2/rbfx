@@ -78,11 +78,11 @@ public:
     ea::optional<ClockSynchronizerMessage> PollMessage();
 
     /// Return whether synchronizer is ready to use.
-    bool IsReady() const { return localToRemote_.IsInitialized(); }
+    bool IsReady() const { return !clockSamples_.empty(); }
     /// Convert from local to remote timestamp.
-    unsigned LocalToRemote(unsigned value) const { return value + localToRemote_.GetAverageValue(); }
+    unsigned LocalToRemote(unsigned value) const { return value + localToRemote_; }
     /// Convert from remote to local timestamp.
-    unsigned RemoteToLocal(unsigned value) const { return value - localToRemote_.GetAverageValue(); }
+    unsigned RemoteToLocal(unsigned value) const { return value - localToRemote_; }
     /// Return ping, i.e. half of round-trip delay excluding remote processing time.
     unsigned GetPing() const { return roundTripDelay_.GetAverageValue() / 2; }
     /// Return local timestamp of the latest successful roundtrip.
@@ -93,6 +93,11 @@ private:
     {
         unsigned magic_{};
         unsigned serverSentTime_{};
+    };
+    struct ClockSample
+    {
+        unsigned localToRemote_{};
+        unsigned roundTripDelay_{};
     };
     struct PendingPong
     {
@@ -115,7 +120,10 @@ private:
     ea::vector<PendingPing> pendingPings_;
     ea::vector<PendingPong> pendingPongs_;
 
-    FilteredUint localToRemote_;
+    /// The clock is taken from the sample with the shortest round trip: a stalled frame on either end makes a sample
+    /// wrong by up to half of what it adds to the round trip.
+    ea::ring_buffer<ClockSample> clockSamples_;
+    unsigned localToRemote_{};
     FilteredUint roundTripDelay_;
     ea::optional<unsigned> latestRoundtripTimestamp_;
 };
