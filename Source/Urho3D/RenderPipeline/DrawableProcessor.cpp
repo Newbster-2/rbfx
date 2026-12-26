@@ -230,9 +230,9 @@ void DrawableProcessor::ProcessOccluders(const ea::vector<Drawable*>& occluders,
         drawable->UpdateBatches(frameInfo_);
 
         // Skip if too far
-        const float maxDistance = drawable->GetDrawDistance();
+        const float maxDistance = drawable->GetDrawDistance() * cullCamera->GetDrawDistanceScale();
         if (maxDistance > 0.0f && drawable->GetDistance() > maxDistance)
-            return;
+            continue;
 
         // Check that occluder is big enough on the screen
         const BoundingBox& boundingBox = drawable->GetWorldBoundingBox();
@@ -438,7 +438,8 @@ void DrawableProcessor::ProcessVisibleDrawable(Drawable* drawable)
     isDrawableUpdated_[drawableIndex].test_and_set(std::memory_order_relaxed);
 
     // Skip if too far
-    const float maxDistance = drawable->GetDrawDistance();
+    const bool isGeometry = !!(drawable->GetDrawableFlags() & DRAWABLE_GEOMETRY);
+    const float maxDistance = drawable->GetDrawDistance() * (isGeometry ? frameInfo_.camera_->GetDrawDistanceScale() : 1.0f);
     if (maxDistance > 0.0f && drawable->GetDistance() > maxDistance)
         return;
 

@@ -363,7 +363,7 @@ void RibbonTrail::UpdateBatches(const FrameInfo& frame)
     float scale = GetWorldBoundingBox().Size().DotProduct(DOT_SCALE);
     // If there are no trail, the size becomes zero, and LOD'ed updates no longer happen. Disable LOD in that case
     if (scale > M_EPSILON)
-        lodDistance_ = frame.camera_->GetLodDistance(distance_, scale, lodBias_);
+        lodDistance_ = frame.camera_->GetLodDistance(distance_, scale, lodBias_) * frame.camera_->GetLodBias(); // the camera's bias is about detail, not smoothness
     else
         lodDistance_ = 0.0f;
 

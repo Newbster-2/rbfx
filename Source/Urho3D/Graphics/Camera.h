@@ -82,6 +82,8 @@ public:
     /// Set LOD bias.
     /// @property
     void SetLodBias(float bias);
+    /// Set the factor on the draw distance of geometry seen by this camera. Lights keep theirs: they fade toward it. Not serialized.
+    void SetDrawDistanceScale(float scale) { drawDistanceScale_ = scale; }
     /// Set view mask for primary rendering.
     void SetPrimaryViewMask(unsigned mask) { primaryViewMask_ = mask; }
     /// Set view mask for shadow casters.
@@ -152,6 +154,9 @@ public:
     /// Return LOD bias.
     /// @property
     float GetLodBias() const { return lodBias_; }
+
+    /// Return the factor on the draw distance of geometry.
+    float GetDrawDistanceScale() const { return drawDistanceScale_; }
 
     /// Return view mask.
     /// @property
@@ -396,6 +401,8 @@ private:
     float zoom_;
     /// LOD bias.
     float lodBias_;
+    /// Factor on the draw distance of geometry.
+    float drawDistanceScale_{1.0f};
     /// View mask for primary rendering.
     unsigned primaryViewMask_{};
     /// View mask for shadow casters.

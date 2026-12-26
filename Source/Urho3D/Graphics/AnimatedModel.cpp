@@ -194,7 +194,7 @@ bool AnimatedModel::PrepareForThreadedUpdate(Camera* camera, unsigned frameNumbe
 
         const float distance = camera->GetDistance(node_->GetWorldPosition());
         // If distance is greater than draw distance, no need to update at all
-        if (drawDistance_ > 0.0f && distance > drawDistance_)
+        if (drawDistance_ > 0.0f && distance > drawDistance_ * camera->GetDrawDistanceScale())
             return false;
 
         float scale = GetWorldBoundingBox().Size().DotProduct(DOT_SCALE);

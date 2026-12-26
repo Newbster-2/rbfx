@@ -353,7 +353,7 @@ void BatchCompositor::BeginShadowBatchesComposition(unsigned lightIndex, ShadowS
 
         // Check shadow distance
         float maxShadowDistance = drawable->GetShadowDistance();
-        const float drawDistance = drawable->GetDrawDistance();
+        const float drawDistance = drawable->GetDrawDistance() * drawableProcessor_->GetFrameInfo().camera_->GetDrawDistanceScale();
         if (drawDistance > 0.0f && (maxShadowDistance <= 0.0f || drawDistance < maxShadowDistance))
             maxShadowDistance = drawDistance;
         if (maxShadowDistance > 0.0f && drawable->GetDistance() > maxShadowDistance)
