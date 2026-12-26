@@ -295,7 +295,7 @@ struct RayGeneratorForDirectLight
     {
         const Vector2 randomOffset = RandomCircleOffset() * maxRayDistance_ * halfAngleTan_;
         rayOffset = maxRayDistance_ * lightDirection_;
-        rayOffset += randomOffset.ToVector3();
+        rayOffset += lightRotation_ * randomOffset.ToVector3();
         lightIntensity = lightColor_.ToVector3();
         lightIncomingDirection = -lightDirection_;
         return true;
