@@ -242,7 +242,7 @@ struct IncrementalLightBaker::Impl
         status_.totalElements_.store(numLightmapsTotal_, std::memory_order_relaxed);
 
         const unsigned numTexels = settings_.charting_.lightmapSize_ * settings_.charting_.lightmapSize_;
-        ea::vector<Vector3> directFilterBuffer(numTexels);
+        ea::vector<Vector4> directFilterBuffer(numTexels);
         ea::vector<Vector4> indirectFilterBuffer(numTexels);
         LightProbeCollectionBakedData lightProbesBakedData;
         LightmapChartBakedIndirect bakedIndirect{ settings_.charting_.lightmapSize_ };
@@ -311,10 +311,11 @@ struct IncrementalLightBaker::Impl
                 BakedLightmap bakedLightmap(settings_.charting_.lightmapSize_);
                 for (unsigned i = 0; i < bakedLightmap.lightmap_.size(); ++i)
                 {
-                    const Vector3 directLight = static_cast<Vector3>(directFilterBuffer[i]);
+                    const Vector3 directLight = directFilterBuffer[i].ToVector3();
                     const Vector3 indirectLight = indirectFilterBuffer[i].ToVector3();
-                    bakedLightmap.lightmap_[i] = VectorMax(Vector3::ZERO, directLight);
-                    bakedLightmap.lightmap_[i] += VectorMax(Vector3::ZERO, indirectLight);
+                    const Vector3 light = VectorMax(Vector3::ZERO, directLight) + VectorMax(Vector3::ZERO, indirectLight);
+                    const float shadowMask = geometryBuffer.geometryIds_[i] ? directFilterBuffer[i].w_ : 1.0f;
+                    bakedLightmap.lightmap_[i] = Vector4(light, shadowMask);
                 }
 
                 // Store lightmap
@@ -389,7 +390,7 @@ struct IncrementalLightBaker::Impl
                 else
                 {
                     for (unsigned i = 0; i < numTexels; ++i)
-                        buffer[i] = Vector4(bakedLightmap->lightmap_[i], 1.0f);
+                        buffer[i] = bakedLightmap->lightmap_[i];
                 }
 
                 // Generate image
@@ -403,6 +404,7 @@ struct IncrementalLightBaker::Impl
                     color.r_ *= multiplier;
                     color.g_ *= multiplier;
                     color.b_ *= multiplier;
+                    color.a_ = Clamp(buffer[i].w_, 0.0f, 1.0f);
                     lightmapImage->SetPixel(x, y, color);
                 }
 

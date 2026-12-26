@@ -30,7 +30,7 @@ struct LightmapChartBakedDirect
     explicit LightmapChartBakedDirect(unsigned lightmapSize)
         : lightmapSize_(lightmapSize)
         , realLightmapSize_(static_cast<float>(lightmapSize_))
-        , directLight_(lightmapSize_ * lightmapSize_, Vector3::ZERO)
+        , directLight_(lightmapSize_ * lightmapSize_, Vector4(Vector3::ZERO, 1.0f))
         , surfaceLight_(lightmapSize_ * lightmapSize_)
         , albedo_(lightmapSize_ * lightmapSize_)
     {
@@ -59,8 +59,8 @@ struct LightmapChartBakedDirect
     unsigned lightmapSize_{};
     /// Size of lightmap chart as float.
     float realLightmapSize_{};
-    /// Incoming direct light from completely backed lights, to be baked in lightmap.
-    ea::vector<Vector3> directLight_;
+    /// Incoming direct light from completely backed lights, to be baked in lightmap. W component is the shadow mask.
+    ea::vector<Vector4> directLight_;
     /// Incoming direct light from all static lights multiplied with albedo, used to calculate indirect lighting.
     ea::vector<Vector3> surfaceLight_;
     /// Albedo of the surface.

@@ -48,7 +48,7 @@
 
 #ifdef URHO3D_LIGHT_PASS
     /// Return pixel lighting data for forward rendering.
-    DirectLightData GetForwardDirectLightData()
+    DirectLightData GetForwardDirectLightData(SurfaceData surfaceData)
     {
         DirectLightData result;
         result.lightVec = NormalizeLightVector(vLightVec);
@@ -59,7 +59,14 @@
     #endif
     #ifdef URHO3D_HAS_SHADOW
         vec4 shadowUV = ShadowCoordToUV(vShadowPos, vWorldDepth);
-        result.shadow = FadeShadow(SampleShadowFiltered(shadowUV), vWorldDepth);
+        #ifdef URHO3D_HAS_SHADOW_MASK
+            result.shadow = FadeShadowToMask(SampleShadowFiltered(shadowUV), surfaceData.shadowMask, vWorldDepth);
+        #else
+            result.shadow = FadeShadow(SampleShadowFiltered(shadowUV), vWorldDepth);
+        #endif
+    #elif defined(URHO3D_HAS_SHADOW_MASK)
+        // No shadow map: shadows are disabled, or there are no casters within the shadow distance.
+        result.shadow = surfaceData.shadowMask;
     #endif
         return result;
     }
@@ -67,7 +74,7 @@
     /// Calculate lighting from per-pixel light source.
     half3 CalculateDirectLighting(SurfaceData surfaceData)
     {
-        DirectLightData lightData = GetForwardDirectLightData();
+        DirectLightData lightData = GetForwardDirectLightData(surfaceData);
 
     #if defined(URHO3D_PHYSICAL_MATERIAL) || URHO3D_SPECULAR > 0
         half3 halfVec = normalize(surfaceData.eyeVec + lightData.lightVec.xyz);

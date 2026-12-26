@@ -391,6 +391,7 @@ ea::vector<RaytracerGeometry> CreateRaytracerGeometriesForStaticModel(RTCDevice 
             raytracerGeometry.numLods_ = geometryView.lods_.size();
             raytracerGeometry.lightmapIndex_ = params.lightmapping_.lightmapIndex_;
             raytracerGeometry.raytracerGeometryId_ = M_MAX_UNSIGNED;
+            raytracerGeometry.castShadows_ = staticModel->GetCastShadows();
             raytracerGeometry.material_ = CreateRaytracingGeometryMaterial(material);
 
             params.geometry_ = &geometryLODView;
@@ -432,6 +433,7 @@ ea::vector<RaytracerGeometry> CreateRaytracerGeometriesForTerrain(RTCDevice embr
     raytracerGeometry.geometryIndex_ = 0;
     raytracerGeometry.lodIndex_ = 0;
     raytracerGeometry.numLods_ = 1;
+    raytracerGeometry.castShadows_ = terrain->GetCastShadows();
     raytracerGeometry.lightmapIndex_ = params.lightmapping_.lightmapIndex_;
     raytracerGeometry.raytracerGeometryId_ = M_MAX_UNSIGNED;
     raytracerGeometry.material_ = CreateRaytracingGeometryMaterial(material);

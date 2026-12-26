@@ -125,7 +125,7 @@ void FilterArray(const ea::vector<T>& input, ea::vector<T>& output,
 
 }
 
-void FilterDirectLight(const LightmapChartBakedDirect& bakedDirect, ea::vector<Vector3>& outputBuffer,
+void FilterDirectLight(const LightmapChartBakedDirect& bakedDirect, ea::vector<Vector4>& outputBuffer,
     const LightmapChartGeometryBuffer& geometryBuffer, const EdgeStoppingGaussFilterParameters& params, unsigned numTasks)
 {
     FilterArray(bakedDirect.directLight_, outputBuffer, geometryBuffer, params, numTasks);

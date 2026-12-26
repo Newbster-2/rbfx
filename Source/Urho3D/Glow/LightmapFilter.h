@@ -13,7 +13,7 @@ namespace Urho3D
 {
 
 /// Filter direct light.
-URHO3D_API void FilterDirectLight(const LightmapChartBakedDirect& bakedDirect, ea::vector<Vector3>& outputBuffer,
+URHO3D_API void FilterDirectLight(const LightmapChartBakedDirect& bakedDirect, ea::vector<Vector4>& outputBuffer,
     const LightmapChartGeometryBuffer& geometryBuffer, const EdgeStoppingGaussFilterParameters& params, unsigned numTasks);
 
 /// Filter indirect light.

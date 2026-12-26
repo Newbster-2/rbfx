@@ -32,7 +32,7 @@ namespace
 
 /// Calculate light penalty for drawable for given absolute light penalty and light settings
 /// Order of penalties, from lower to higher:
-/// -2:      Important directional lights;
+/// -3 .. -2: Important directional lights, brighter ones first;
 /// -1:      Important point and spot lights;
 ///  0 .. 2: Automatic lights;
 ///  3 .. 5: Not important lights.
@@ -41,7 +41,7 @@ float GetDrawableLightPenalty(float intensityPenalty, bool isNegative, LightImpo
     switch (importance)
     {
     case LI_IMPORTANT:
-        return type == LIGHT_DIRECTIONAL && !isNegative ? -2 : -1;
+        return type == LIGHT_DIRECTIONAL && !isNegative ? -2.0f - 1.0f / (1.0f + intensityPenalty) : -1.0f;
     case LI_AUTO:
         return intensityPenalty <= 1.0f ? intensityPenalty : 2.0f - 1.0f / intensityPenalty;
     case LI_NOT_IMPORTANT:

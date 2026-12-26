@@ -29,6 +29,11 @@ struct SurfaceData
     half3 ambientLighting;
 #endif
 
+#ifdef URHO3D_HAS_SHADOW_MASK
+    /// Baked shadow factor of the directional light. 0 is fully shadowed.
+    half shadowMask;
+#endif
+
 #ifdef URHO3D_PIXEL_NEED_EYE_VECTOR
     /// Vector from surface to eye in world space.
     half3 eyeVec;

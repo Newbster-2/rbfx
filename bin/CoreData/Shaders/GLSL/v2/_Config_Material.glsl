@@ -187,6 +187,10 @@
     #ifndef URHO3D_PIXEL_NEED_LIGHTMAP_UV
         #define URHO3D_PIXEL_NEED_LIGHTMAP_UV
     #endif
+    /// Lightmap alpha is the baked shadow of the directional light drawn together with ambient.
+    #ifdef URHO3D_LIGHT_DIRECTIONAL
+        #define URHO3D_HAS_SHADOW_MASK
+    #endif
 #endif
 
 /// If surface needs reflection, pixel shader needs eye or relfection vector.

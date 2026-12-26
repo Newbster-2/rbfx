@@ -33,6 +33,7 @@ struct BakedLight
         , position_(light->GetNode()->GetWorldPosition())
         , rotation_(light->GetNode()->GetWorldRotation())
         , direction_(light->GetNode()->GetWorldDirection())
+        , shadowIntensity_(light->GetShadowIntensity())
     {
     }
 
@@ -63,6 +64,10 @@ struct BakedLight
     Vector3 direction_;
     /// Rotation.
     Quaternion rotation_;
+    /// Whether the lightmap keeps how much of this light reaches each texel, see BakedLightmap.
+    bool bakeShadowMask_{};
+    /// Light intensity in shadow.
+    float shadowIntensity_{};
 };
 
 }

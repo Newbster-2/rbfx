@@ -65,17 +65,29 @@
 /// @param[in,optional] texCoord Texture coordinate for lightmap lookup.
 ///     Ignored if URHO3D_HAS_LIGHTMAP is not defined.
 /// @param[out] surfaceData.ambientLighting
+/// @param[out] surfaceData.shadowMask
 
 #ifdef URHO3D_SURFACE_NEED_AMBIENT
     #ifdef URHO3D_HAS_LIGHTMAP
-        half3 _GetSurfaceLightmap(sampler2D lightMap, vec2 texCoord)
+        half4 _GetSurfaceLightmap(sampler2D lightMap, vec2 texCoord)
         {
             // TODO: Support lightmaps in linear space.
-            return GammaToLightSpace(2.0 * texture(lightMap, texCoord).rgb);
+            half4 lightmapColor = texture(lightMap, texCoord);
+            return vec4(GammaToLightSpace(2.0 * lightmapColor.rgb), lightmapColor.a);
         }
 
+        #ifdef URHO3D_HAS_SHADOW_MASK
+            #define _Surface_SetShadowMask(surfaceData, value) surfaceData.shadowMask = value
+        #else
+            #define _Surface_SetShadowMask(surfaceData, value)
+        #endif
+
         #define Surface_SetAmbient(surfaceData, lightMap, texCoord) \
-            surfaceData.ambientLighting = vAmbientAndVertexLigthing + _GetSurfaceLightmap(lightMap, texCoord)
+        { \
+            half4 lightmapAndMask = _GetSurfaceLightmap(lightMap, texCoord); \
+            surfaceData.ambientLighting = vAmbientAndVertexLigthing + lightmapAndMask.rgb; \
+            _Surface_SetShadowMask(surfaceData, lightmapAndMask.a); \
+        }
     #else
         #define Surface_SetAmbient(surfaceData, lightMap, texCoord) \
             surfaceData.ambientLighting = vAmbientAndVertexLigthing

@@ -155,12 +155,36 @@ ea::vector<unsigned> CreateGeometryMapping(
     return geometryBufferToRaytracerGeometry;
 }
 
+/// Return the light whose shadows are kept in lightmaps, if any. The renderer draws only one directional light together with
+/// the lightmap: the brightest of those with shadows. If that one is realtime, nothing is baked for it.
+const Light* FindShadowMaskLight(Scene* scene)
+{
+    ea::vector<Light*> lights;
+    scene->FindComponents<Light>(lights);
+
+    const Light* result = nullptr;
+    for (const Light* light : lights)
+    {
+        if (!light->IsEnabledEffective() || light->GetLightType() != LIGHT_DIRECTIONAL || light->GetLightMode() == LM_BAKED
+            || !light->GetCastShadows() || light->IsNegative())
+            continue;
+        if (!result || light->GetIntensityDivisor() > result->GetIntensityDivisor())
+            result = light;
+    }
+    return result && result->GetLightMode() == LM_MIXED ? result : nullptr;
+}
+
 /// Create baked lights.
 ea::vector<BakedLight> CreateBakedLights(const ea::vector<Light*>& lightsInChunk)
 {
+    const Light* shadowMaskLight = !lightsInChunk.empty() ? FindShadowMaskLight(lightsInChunk[0]->GetScene()) : nullptr;
+
     ea::vector<BakedLight> bakedLights;
     for (Light* light : lightsInChunk)
+    {
         bakedLights.push_back(BakedLight{ light });
+        bakedLights.back().bakeShadowMask_ = light == shadowMaskLight;
+    }
     return bakedLights;
 }
 

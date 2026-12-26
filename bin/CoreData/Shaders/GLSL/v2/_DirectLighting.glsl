@@ -22,7 +22,7 @@
         half3 lightColor;
         /// Normalized light vector. w component is normalized distance to light.
         half4 lightVec;
-    #ifdef URHO3D_HAS_SHADOW
+    #if defined(URHO3D_HAS_SHADOW) || defined(URHO3D_HAS_SHADOW_MASK)
         /// Shadow factor. 0 is fully shadowed.
         fixed shadow;
     #endif
@@ -85,7 +85,7 @@
     half GetDirectLightAttenuation(DirectLightData lightData)
     {
         half attenuation = GetLightDistanceAttenuation(lightData.lightVec.w);
-    #ifdef URHO3D_HAS_SHADOW
+    #if defined(URHO3D_HAS_SHADOW) || defined(URHO3D_HAS_SHADOW_MASK)
         attenuation *= lightData.shadow;
     #endif
         return attenuation;

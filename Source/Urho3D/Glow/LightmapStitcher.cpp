@@ -255,13 +255,24 @@ SharedPtr<Model> CreateSeamsModel(Context* context, const LightmapSeamVector& se
 }
 
 void StitchLightmapSeams(LightmapStitchingContext& stitchingContext,
-    const ea::vector<Vector3>& inputBuffer, ea::vector<Vector4>& outputBuffer,
+    const ea::vector<Vector4>& inputBuffer, ea::vector<Vector4>& outputBuffer,
     const LightmapStitchingSettings& settings, Model* seamsModel)
 {
     for (unsigned i = 0; i < inputBuffer.size(); ++i)
-        outputBuffer[i] = Vector4(inputBuffer[i], 1.0f);
+        outputBuffer[i] = Vector4(inputBuffer[i].ToVector3(), 1.0f);
 
     StitchTextureSeams(stitchingContext, outputBuffer, settings, seamsModel);
+
+    // Seams are alpha blended, so W component needs its own turn as color
+    ea::vector<Vector4> maskBuffer(inputBuffer.size());
+    for (unsigned i = 0; i < inputBuffer.size(); ++i)
+        maskBuffer[i] = Vector4(Vector3::ONE * inputBuffer[i].w_, 1.0f);
+
+    if (ea::any_of(inputBuffer.begin(), inputBuffer.end(), [](const Vector4& value) { return value.w_ < 1.0f; }))
+        StitchTextureSeams(stitchingContext, maskBuffer, settings, seamsModel);
+
+    for (unsigned i = 0; i < inputBuffer.size(); ++i)
+        outputBuffer[i].w_ = maskBuffer[i].x_;
 }
 
 

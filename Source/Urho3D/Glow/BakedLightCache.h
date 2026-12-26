@@ -30,8 +30,8 @@ struct BakedLightmap
 
     /// Size of lightmap.
     unsigned lightmapSize_;
-    /// Lightmap data, in linear space.
-    ea::vector<Vector3> lightmap_;
+    /// Lightmap data, in linear space. W component is the shadow mask: how much of the main mixed directional light arrives.
+    ea::vector<Vector4> lightmap_;
 };
 
 /// Lightmap cache interface.

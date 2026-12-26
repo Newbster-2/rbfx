@@ -80,6 +80,8 @@ struct RaytracerGeometry
     unsigned lightmapIndex_{};
     /// Raytracer geometry ID, aka index of this structure in the array of geometries.
     unsigned raytracerGeometryId_{};
+    /// Whether the object casts shadows in realtime.
+    bool castShadows_{};
     /// Internal geometry pointer.
     embree3::RTCGeometry embreeGeometry_{};
     /// Material.

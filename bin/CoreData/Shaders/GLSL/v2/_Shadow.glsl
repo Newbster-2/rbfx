@@ -230,6 +230,13 @@ half SampleShadowFiltered(vec4 shadowPos)
     {
         return min(value + max((depth - cShadowDepthFade.z) * cShadowDepthFade.w, 0.0), 1.0);
     }
+
+    /// Same, but to the baked shadow instead of no shadow. There is no valid shadow map sample behind the last cascade.
+    half FadeShadowToMask(half value, half mask, half depth)
+    {
+        half fade = max((depth - cShadowDepthFade.z) * cShadowDepthFade.w, 0.0);
+        return fade < 1.0 ? mix(value, mask, fade) : mask;
+    }
 #else
     #define FadeShadow(value, depth) (value)
 #endif

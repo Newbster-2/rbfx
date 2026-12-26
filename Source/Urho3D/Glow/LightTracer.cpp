@@ -215,6 +215,8 @@ struct DirectTracingContextForCharts : public DirectTracingContextBase
     const RaytracerGeometry* currentGeometry_{};
     /// Geometry index.
     const ea::vector<RaytracerGeometry>* geometryIndex_{};
+    /// Whether only the objects that cast realtime shadows block the light.
+    bool realtimeCastersOnly_{};
 };
 
 /// Filter function for direct light baking for charts.
@@ -232,6 +234,13 @@ void TracingFilterForChartsDirect(const RTCFilterFunctionNArguments* args)
     const RaytracerGeometry& hitGeometry = (*ctx.geometryIndex_)[hit.geomID];
     if (IsUnwantedLod(*ctx.currentGeometry_, hitGeometry))
         args->valid[0] = 0;
+
+    // Baked shadow must match the realtime one it is blended with
+    if (ctx.realtimeCastersOnly_ && !hitGeometry.castShadows_)
+    {
+        args->valid[0] = 0;
+        return;
+    }
 
     // Accumulate and ignore if transparent
     if (IsTransparedForDirect(hitGeometry, hit, *ctx.incomingLight_))
@@ -385,6 +394,10 @@ struct ChartDirectTracingKernel
     /// Whether to bake direct light for indirect lighting.
     bool bakeIndirect_{};
     unsigned lightMask_{};
+    /// One divided by the sum of light color, zero if this light has no shadow mask.
+    float shadowMaskScale_{};
+    /// Light intensity in shadow.
+    float shadowIntensity_{};
 
     /// Current smooth interpolated normal.
     Vector3 currentSmoothNormal_;
@@ -393,6 +406,8 @@ struct ChartDirectTracingKernel
 
     /// Accumulated light.
     Vector3 accumulatedLight_;
+    /// Accumulated part of light that arrives, regardless of the angle.
+    float accumulatedVisibility_{};
 
     /// Return number of elements to trace.
     unsigned GetNumElements() const { return bakedDirect_->directLight_.size(); }
@@ -410,6 +425,7 @@ struct ChartDirectTracingKernel
         rtcInitIntersectContext(&rayContext);
         rayContext.geometryIndex_ = raytracerGeometries_;
         rayContext.filter = TracingFilterForChartsDirect;
+        rayContext.realtimeCastersOnly_ = shadowMaskScale_ > 0.0f;
         return rayContext;
     }
 
@@ -434,6 +450,7 @@ struct ChartDirectTracingKernel
         currentGeometryId_ = geometryId;
 
         accumulatedLight_ = Vector3::ZERO;
+        accumulatedVisibility_ = 0.0f;
 
         return true;
     };
@@ -446,6 +463,7 @@ struct ChartDirectTracingKernel
     {
         const float intensity = ea::max(0.0f, currentSmoothNormal_.DotProduct(direction));
         accumulatedLight_ += light * intensity;
+        accumulatedVisibility_ += light.DotProduct(Vector3::ONE) * shadowMaskScale_;
     }
 
     /// End tracing element.
@@ -455,7 +473,13 @@ struct ChartDirectTracingKernel
         const Vector3 directLight = accumulatedLight_ * weight;
 
         if (bakeDirect_)
-            bakedDirect_->directLight_[elementIndex] += directLight;
+            bakedDirect_->directLight_[elementIndex] += Vector4(directLight, 0.0f);
+
+        if (shadowMaskScale_ > 0.0f)
+        {
+            const float visibility = ea::min(accumulatedVisibility_ * weight, 1.0f);
+            bakedDirect_->directLight_[elementIndex].w_ = Lerp(shadowIntensity_, 1.0f, visibility);
+        }
 
         if (bakeIndirect_)
         {
@@ -1024,7 +1048,7 @@ void BakeEmissionLight(LightmapChartBakedDirect& bakedDirect, const LightmapChar
             const Vector3& albedo = geometryBuffer.albedo_[i];
             const Vector3& emission = geometryBuffer.emission_[i];
 
-            bakedDirect.directLight_[i] += emission;
+            bakedDirect.directLight_[i] += Vector4(emission, 0.0f);
             bakedDirect.surfaceLight_[i] += indirectBrightnessMultiplier * emission;
             bakedDirect.albedo_[i] = albedo;
         }
@@ -1037,10 +1061,12 @@ void BakeDirectLightForCharts(LightmapChartBakedDirect& bakedDirect, const Light
 {
     const bool bakeDirect = light.lightMode_ == LM_BAKED;
     const bool bakeIndirect = true;
+    const float lightSum = light.color_.SumRGB();
+    const float shadowMaskScale = light.bakeShadowMask_ && lightSum > 0.0f ? 1.0f / lightSum : 0.0f;
     const unsigned numSamples = CalculateNumSamples(light, settings.maxSamples_);
     const ChartDirectTracingKernel kernel{ &bakedDirect, &geometryBuffer, &geometryBufferToRaytracer,
         &raytracerScene.GetGeometries(), &settings, light.indirectBrightness_, numSamples,
-        bakeDirect, bakeIndirect, light.lightMask_ };
+        bakeDirect, bakeIndirect, light.lightMask_, shadowMaskScale, light.shadowIntensity_ };
 
     if (light.lightType_ == LIGHT_DIRECTIONAL)
     {
