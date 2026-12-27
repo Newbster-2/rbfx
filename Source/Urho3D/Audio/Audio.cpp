@@ -17,6 +17,8 @@
 #include "Urho3D/IO/Log.h"
 #include "Urho3D/Scene/Node.h"
 
+#include <EASTL/fixed_vector.h>
+
 #include <SDL.h>
 
 #include "Urho3D/DebugNew.h"
@@ -186,6 +188,8 @@ bool Audio::SetMode(int bufferLengthMSec, int mixRate, SpeakerMode speakerMode, 
     mixRate_ = obtained.freq;
     interpolation_ = interpolation;
     clipBuffer_.reset(new int[fragmentSize_ * AUDIO_NUM_CHANNELS[speakerMode_]]);
+    listenerMixers_.clear();
+    CreateListenerMixers();
 
     URHO3D_LOGINFO("Set audio mode " + ea::to_string(mixRate_) + " Hz " + SPEAKER_MODE_NAMES[speakerMode_] + " " +
             (interpolation_ ? "interpolated" : ""));
@@ -209,6 +213,9 @@ void Audio::Update(float timeStep)
         return;
 
     UpdateInternal(timeStep);
+
+    for (unsigned i = 0; i < listenerMixers_.size(); ++i)
+        listenerMixers_[i]->SetEffect(listeners_[i] ? listeners_[i]->GetEffect() : ListenerEffect{});
 
     for (int i = 0; i < microphones_.size(); ++i)
     {
@@ -316,6 +323,26 @@ SoundListener* Audio::GetListener() const
 void Audio::SetListeners(const ea::vector<SoundListener*>& listeners)
 {
     listeners_.assign(listeners.begin(), listeners.end());
+    CreateListenerMixers();
+}
+
+void Audio::CreateListenerMixers()
+{
+    if (!clipBuffer_ || listenerMixers_.size() == listeners_.size())
+        return;
+    MutexLock lock(audioMutex_);
+    while (listenerMixers_.size() > listeners_.size())
+        listenerMixers_.pop_back();
+    while (listenerMixers_.size() < listeners_.size())
+        listenerMixers_.push_back(ea::make_unique<ListenerEffectMixer>(mixRate_, AUDIO_NUM_CHANNELS[speakerMode_], fragmentSize_));
+}
+
+int Audio::GetListenerIndex(const SoundListener* listener) const
+{
+    for (unsigned i = 0; i < listeners_.size(); ++i)
+        if (listeners_[i] == listener)
+            return static_cast<int>(i);
+    return -1;
 }
 
 void Audio::AddSoundRelay(const SoundRelay* relay)
@@ -409,13 +436,16 @@ void Audio::MixOutput(void* dest, unsigned samples)
     {
         // If sample count exceeds the fragment (clip buffer) size, split the work
         unsigned workSamples = Min(samples, fragmentSize_);
-        unsigned clipSamples = workSamples;
-        if (speakerMode_ != SPK_MONO)
-            clipSamples = AUDIO_NUM_CHANNELS[speakerMode_] * fragmentSize_;
+        unsigned clipSamples = AUDIO_NUM_CHANNELS[speakerMode_] * workSamples;
 
         // Clear clip buffer
         int* clipPtr = clipBuffer_.get();
         memset(clipPtr, 0, clipSamples * sizeof(int));
+
+        // 3D sounds go through what their listener's surroundings do to them, if that is anything
+        ea::fixed_vector<int*, 8> listenerBuffers;
+        for (const auto& mixer : listenerMixers_)
+            listenerBuffers.push_back(mixer->Begin(workSamples));
 
         // Mix samples to clip buffer
         for (auto i = soundSources_.begin(); i != soundSources_.end(); ++i)
@@ -429,8 +459,13 @@ void Audio::MixOutput(void* dest, unsigned samples)
                     continue;
             }
 
-            source->Mix(clipPtr, workSamples, mixRate_, speakerMode_, interpolation_);
+            const auto listener = static_cast<unsigned>(source->GetListenerIndex());  // -1: past the last
+            int* listenerBuffer = listener < listenerBuffers.size() ? listenerBuffers[listener] : nullptr;
+            source->Mix(listenerBuffer ? listenerBuffer : clipPtr, workSamples, mixRate_, speakerMode_, interpolation_);
         }
+        for (unsigned i = 0; i < listenerBuffers.size(); ++i)
+            if (listenerBuffers[i])
+                listenerMixers_[i]->End(clipPtr, workSamples);
         // Copy output from clip buffer to destination
         auto* destPtr = (short*)dest;
         while (clipSamples--)

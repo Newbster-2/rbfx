@@ -191,6 +191,7 @@ void SoundSource3D::CalculateAttenuation()
         return;
 
     dopplerListener_ = nullptr;
+    listenerIndex_ = -1;
     directShare_ = 1.0f;
     attenuation_ = 0.0f;
     if (!node_)
@@ -202,6 +203,7 @@ void SoundSource3D::CalculateAttenuation()
         const Vector3 relativePos
             = listenerNode->GetWorldRotation().Inverse() * (node_->GetWorldPosition() - listenerNode->GetWorldPosition());
         dopplerListener_ = listener;
+        listenerIndex_ = audio_->GetListenerIndex(listener);
         listenerDistance_ = relativePos.Length();
         attenuation_ = GetGainAt(listenerNode->GetWorldPosition());
 
@@ -220,6 +222,7 @@ void SoundSource3D::AddRelays()
     float gain = direct;
     float panning = direct * panning_;
     float reach = direct * reach_;
+    float loudest = direct;
     for (const SoundRelay* relay : audio_->GetSoundRelays())
     {
         if (relay->scene_ != GetScene() || (!relay->types_.empty() && !relay->types_.contains(soundTypeHash_)))
@@ -238,6 +241,11 @@ void SoundSource3D::AddRelays()
         const float heard = taken * DistanceGain(relativePos.Length(), relay->nearDistance_, relay->farDistance_, DEFAULT_ROLLOFF);
         const Vector3 direction = relativePos.Normalized();
         gain += heard;
+        if (heard > loudest)  // one voice, so one listener's surroundings
+        {
+            loudest = heard;
+            listenerIndex_ = audio_->GetListenerIndex(listener);
+        }
         panning += heard * direction.x_;
         reach += heard * direction.z_;
     }

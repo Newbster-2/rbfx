@@ -9,6 +9,7 @@
 #include <EASTL/hash_set.h>
 
 #include "Urho3D/Audio/AudioDefs.h"
+#include "Urho3D/Audio/ListenerEffect.h"
 #include "Urho3D/Core/Mutex.h"
 #include "Urho3D/Core/Object.h"
 #include "Urho3D/Math/Vector3.h"
@@ -63,6 +64,8 @@ public:
     void SetListeners(const ea::vector<SoundListener*>& listeners);
     /// Return the enabled listener in the scene nearest to the position, else the one SetListener gave.
     SoundListener* GetNearestListener(const Vector3& position, Scene* scene) const;
+    /// Return which of the SetListeners listeners it is; -1: none.
+    int GetListenerIndex(const SoundListener* listener) const;
     /// Return whether a SetListeners listener is in the scene (true when none are set).
     bool HearsScene(Scene* scene) const;
     /// Return the SetListeners listeners (entries may be expired).
@@ -149,6 +152,8 @@ private:
     void Release();
     /// Actually update sound sources with the specific timestep. Called internally.
     void UpdateInternal(float timeStep);
+    /// Make one ListenerEffectMixer for each of the SetListeners listeners.
+    void CreateListenerMixers();
 
     /// Clipping buffer for mixing.
     ea::unique_ptr<int[]> clipBuffer_;
@@ -180,6 +185,8 @@ private:
     WeakPtr<SoundListener> listener_;
     /// Split-screen listeners (SetListeners).
     ea::vector<WeakPtr<SoundListener>> listeners_;
+    /// What each of them hears 3D sounds through. Changed under the audio mutex.
+    ea::vector<ea::unique_ptr<ListenerEffectMixer>> listenerMixers_;
     /// Second ways 3D sounds are heard (AddSoundRelay).
     ea::vector<const SoundRelay*> relays_;
     /// List of microphones being tracked.

@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "Urho3D/Audio/ListenerEffect.h"
 #include "Urho3D/Scene/Component.h"
 
 namespace Urho3D
@@ -23,6 +24,15 @@ public:
     /// Register object factory.
     /// @nobind
     static void RegisterObject(Context* context);
+
+    /// Set what its surroundings do to 3D sounds. Only for one of Audio::SetListeners.
+    void SetEffect(const ListenerEffect& effect) { effect_ = effect; }
+    /// Return what its surroundings do to 3D sounds.
+    const ListenerEffect& GetEffect() const { return effect_; }
+
+private:
+    /// What its surroundings do to 3D sounds.
+    ListenerEffect effect_;
 };
 
 }
