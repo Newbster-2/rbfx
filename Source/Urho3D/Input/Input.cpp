@@ -1188,9 +1188,10 @@ void Input::SetScreenKeyboardVisible(bool enable)
 {
     if (enable != !!SDL_IsTextInputActive())
     {
+        // Without a screen keyboard there is nothing to hide, and SDL's text input is all E_TEXTINPUT comes from: it stays.
         if (enable)
             SDL_StartTextInput();
-        else
+        else if (SDL_HasScreenKeyboardSupport())
             SDL_StopTextInput();
     }
 }
