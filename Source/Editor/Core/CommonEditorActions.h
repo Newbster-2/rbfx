@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "../EditorApi.h"
+
 #include "../Core/CommonEditorActionBuilders.h"
 #include "../Core/UndoManager.h"
 
@@ -30,11 +32,12 @@ public:
 };
 
 /// Composite action.
-class CompositeEditorAction : public EditorAction
+class URHO3D_EDITOR_API CompositeEditorAction : public EditorAction
 {
 public:
     /// Add action to composite.
     void AddAction(const SharedPtr<EditorAction>& action) { actions_.push_back(action); }
+    bool IsEmpty() const { return actions_.empty(); }
     template <class T, class... Args> void EmplaceAction(Args&&... args)
     {
         actions_.push_back(MakeShared<T>(ea::forward<Args>(args)...));
@@ -75,7 +78,7 @@ private:
 };
 
 /// Create or remove component.
-class CreateRemoveComponentAction : public EditorAction
+class URHO3D_EDITOR_API CreateRemoveComponentAction : public EditorAction
 {
 public:
     CreateRemoveComponentAction(Component* component, bool removed);
@@ -159,7 +162,7 @@ private:
 };
 
 /// Change attribute values of a components.
-class ChangeComponentAttributesAction : public EditorAction
+class URHO3D_EDITOR_API ChangeComponentAttributesAction : public EditorAction
 {
 public:
     template <class T>
@@ -197,7 +200,7 @@ private:
 };
 
 /// Reorder node in the parent node.
-class ReorderNodeAction : public EditorAction
+class URHO3D_EDITOR_API ReorderNodeAction : public EditorAction
 {
 public:
     ReorderNodeAction(Node* node, unsigned oldIndex, unsigned newIndex);
@@ -221,7 +224,7 @@ private:
 };
 
 /// Reorder component in the node.
-class ReorderComponentAction : public EditorAction
+class URHO3D_EDITOR_API ReorderComponentAction : public EditorAction
 {
 public:
     ReorderComponentAction(Component* component, unsigned oldIndex, unsigned newIndex);

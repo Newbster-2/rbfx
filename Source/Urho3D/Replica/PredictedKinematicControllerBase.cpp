@@ -6,15 +6,15 @@
 
 #include "Urho3D/Replica/PredictedKinematicControllerBase.h"
 
-#if defined(URHO3D_NETWORK)
-    #include "Urho3D/Core/Context.h"
-    #include "Urho3D/Core/CoreEvents.h"
-    #include "Urho3D/Network/NetworkEvents.h"
-    #include "Urho3D/Physics/PhysicsEvents.h"
-    #include "Urho3D/Replica/NetworkSettingsConsts.h"
-    #include "Urho3D/Replica/ReplicatedTransform.h"
-    #include "Urho3D/Scene/Node.h"
-    #include "Urho3D/Scene/Scene.h"
+#include "Urho3D/Core/Context.h"
+#include "Urho3D/Core/CoreEvents.h"
+#include "Urho3D/Network/NetworkEvents.h"
+#include "Urho3D/Physics/PhysicsEvents.h"
+#include "Urho3D/Physics/PhysicsWorldBase.h"
+#include "Urho3D/Replica/NetworkSettingsConsts.h"
+#include "Urho3D/Replica/ReplicatedTransform.h"
+#include "Urho3D/Scene/Node.h"
+#include "Urho3D/Scene/Scene.h"
 
 namespace Urho3D
 {
@@ -46,7 +46,7 @@ void PredictedKinematicControllerBase::InitializeStandalone()
 
     BaseClassName::InitializeStandalone();
 
-    SubscribeToEvent(physicsWorld_, E_PHYSICSPRESTEP, [this]
+    SubscribeToEvent(GetScene(), E_PHYSICSPRESTEP, [this](VariantMap& eventData)
     {
         UpdateEffectiveVelocity(physicsStepTime_);
         ApplyActionsOnClient();
@@ -74,7 +74,7 @@ void PredictedKinematicControllerBase::InitializeFromSnapshot(NetworkFrame frame
     {
         replicatedTransform_->SetPositionTrackOnly(true);
 
-        SubscribeToEvent(physicsWorld_, E_PHYSICSPRESTEP, [this](VariantMap& eventData)
+        SubscribeToEvent(GetScene(), E_PHYSICSPRESTEP, [this](VariantMap& eventData)
         {
             const Variant& networkFrame = eventData[PhysicsPreStep::P_NETWORKFRAME];
             if (!networkFrame.IsEmpty())
@@ -114,8 +114,8 @@ void PredictedKinematicControllerBase::InitializeCommon()
     Scene* scene = node_->GetScene();
     previousPosition_ = scene->ToAbsoluteWorldPosition(node_->GetWorldPosition());
 
-    physicsWorld_ = FindPhysicsWorld(scene);
-    physicsStepTime_ = physicsWorld_ ? GetPhysicsTimeStep() : 0.0f;
+    physicsWorld_ = scene->GetDerivedComponent<PhysicsWorldBase>();
+    physicsStepTime_ = physicsWorld_ ? 1.0f / physicsWorld_->GetFps() : 0.0f;
 
     NetworkObject* networkObject = GetNetworkObject();
     const auto replicationManager = networkObject->GetReplicationManager();
@@ -246,4 +246,3 @@ void PredictedKinematicControllerBase::ReadPayload(PredictedKinematicControllerF
 }
 
 } // namespace Urho3D
-#endif

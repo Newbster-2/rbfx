@@ -4,9 +4,6 @@
 
 #pragma once
 
-// The builtin physics has its own controller. This base is only for a physics plugin.
-#if defined(URHO3D_NETWORK)
-
 #include "Urho3D/Replica/BaseFeedbackBehavior.h"
 
 #include <EASTL/optional.h>
@@ -14,6 +11,7 @@
 namespace Urho3D
 {
 
+class PhysicsWorldBase;
 class ReplicatedTransform;
 
 /// Input frame of predicted kinematic controller.
@@ -75,11 +73,8 @@ protected:
     void ReadPayload(PredictedKinematicControllerFrame& payload, Deserializer& src) const override;
     /// @}
 
-    /// Physics access. The functions of the controller are called only if the components are found.
+    /// Character controller access. The functions of the controller are called only if the components are found.
     /// @{
-    /// Return the physics world component. It sends E_PHYSICSPRESTEP.
-    virtual Component* FindPhysicsWorld(Scene* scene) const = 0;
-    virtual float GetPhysicsTimeStep() const = 0;
     virtual Component* FindCharacterController(Node* node) const = 0;
     virtual void SetWalkIncrement(const Vector3& walkIncrement) = 0;
     virtual bool IsOnGround() const = 0;
@@ -89,7 +84,6 @@ protected:
     virtual void DisableGravity() = 0;
     /// @}
 
-    Component* GetPhysicsWorldComponent() const { return physicsWorld_; }
     Component* GetControllerComponent() const { return kinematicController_; }
 
 private:
@@ -103,7 +97,7 @@ private:
 
     WeakPtr<ReplicatedTransform> replicatedTransform_;
     WeakPtr<Component> kinematicController_;
-    WeakPtr<Component> physicsWorld_;
+    WeakPtr<PhysicsWorldBase> physicsWorld_;
 
     DoubleVector3 previousPosition_;
     Vector3 effectiveVelocity_;
@@ -121,5 +115,3 @@ private:
 };
 
 } // namespace Urho3D
-
-#endif

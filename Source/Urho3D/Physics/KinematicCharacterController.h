@@ -21,6 +21,14 @@ namespace Urho3D
 class PhysicsWorld;
 class DebugRenderer;
 
+/// The character controllers move. This is after all pre-step handlers, as the character action of the original physics.
+/// The physics world sends it.
+URHO3D_EVENT(E_PHYSICSCHARACTERSTEP, PhysicsCharacterStep)
+{
+    URHO3D_PARAM(P_WORLD, World);                  // PhysicsWorld pointer
+    URHO3D_PARAM(P_TIMESTEP, TimeStep);            // float
+}
+
 class URHO3D_API KinematicCharacterController : public Component
 {
     URHO3D_OBJECT(KinematicCharacterController, Component);

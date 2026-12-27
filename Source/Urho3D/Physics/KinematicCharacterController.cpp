@@ -176,13 +176,13 @@ void KinematicCharacterController::OnSceneSet(Scene* previousScene, Scene* scene
         physicsWorld_ = scene->GetOrCreateComponent<PhysicsWorld>();
         ActivateIfEnabled();
         SubscribeToEvent(
-            physicsWorld_, E_PHYSICSPREUPDATE, URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsPreUpdate));
+            scene, E_PHYSICSPREUPDATE, URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsPreUpdate));
         SubscribeToEvent(physicsWorld_, E_PHYSICSCHARACTERSTEP,
             URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsCharacterStep));
         SubscribeToEvent(
-            physicsWorld_, E_PHYSICSPOSTSTEP, URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsPostStep));
+            scene, E_PHYSICSPOSTSTEP, URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsPostStep));
         SubscribeToEvent(
-            physicsWorld_, E_PHYSICSPOSTUPDATE, URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsPostUpdate));
+            scene, E_PHYSICSPOSTUPDATE, URHO3D_HANDLER(KinematicCharacterController, HandlePhysicsPostUpdate));
     }
     else
     {
@@ -193,7 +193,7 @@ void KinematicCharacterController::OnSceneSet(Scene* previousScene, Scene* scene
 
 void KinematicCharacterController::HandlePhysicsPreUpdate(StringHash eventType, VariantMap& eventData)
 {
-    if (!IsEnabledEffective() || !character_)
+    if (!IsEnabledEffective() || !character_ || eventData[PhysicsPreUpdate::P_WORLD].GetPtr() != physicsWorld_)
         return;
 
     const Vector3 position = node_->GetWorldPosition();
@@ -250,7 +250,8 @@ void KinematicCharacterController::HandlePhysicsCharacterStep(StringHash eventTy
 
 void KinematicCharacterController::HandlePhysicsPostStep(StringHash eventType, VariantMap& eventData)
 {
-    if (!IsEnabledEffective())
+    // The scene sends the event for each physics world.
+    if (!IsEnabledEffective() || eventData[PhysicsPostStep::P_WORLD].GetPtr() != physicsWorld_)
         return;
 
     previousPosition_ = nextPosition_;
@@ -259,7 +260,7 @@ void KinematicCharacterController::HandlePhysicsPostStep(StringHash eventType, V
 
 void KinematicCharacterController::HandlePhysicsPostUpdate(StringHash eventType, VariantMap& eventData)
 {
-    if (!IsEnabledEffective() || !character_)
+    if (!IsEnabledEffective() || !character_ || eventData[PhysicsPostUpdate::P_WORLD].GetPtr() != physicsWorld_)
         return;
 
     // An event handler can remove this component

@@ -4,8 +4,6 @@
 
 #pragma once
 
-#include "Urho3D/Urho3D.h"
-
 #ifdef URHO3D_NETWORK
 
 #include "Urho3D/Replica/PredictedKinematicControllerBase.h"
@@ -29,8 +27,6 @@ public:
 protected:
     /// Implement PredictedKinematicControllerBase.
     /// @{
-    Component* FindPhysicsWorld(Scene* scene) const override;
-    float GetPhysicsTimeStep() const override;
     Component* FindCharacterController(Node* node) const override;
     void SetWalkIncrement(const Vector3& walkIncrement) override;
     bool IsOnGround() const override;

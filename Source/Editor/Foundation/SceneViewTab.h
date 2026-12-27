@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "../EditorApi.h"
+
 #include "../Core/CommonEditorActions.h"
 #include "../Project/Project.h"
 #include "../Project/ResourceEditorTab.h"
@@ -12,6 +14,7 @@
 #include <Urho3D/Graphics/OctreeQuery.h>
 #include <Urho3D/Scene/Scene.h>
 #include <Urho3D/Scene/SceneResource.h>
+#include <Urho3D/SystemUI/TransformGizmo.h>
 #include <Urho3D/Utility/SceneRendererToTexture.h>
 #include <Urho3D/Utility/SceneSelection.h>
 #include <Urho3D/Utility/PackedSceneData.h>
@@ -38,7 +41,7 @@ public:
 };
 
 /// Single page of SceneViewTab.
-class SceneViewPage : public Object
+class URHO3D_EDITOR_API SceneViewPage : public Object
 {
     URHO3D_OBJECT(SceneViewPage, Object);
 
@@ -82,7 +85,7 @@ public:
 };
 
 /// Interface of SceneViewTab addon.
-class SceneViewAddon : public Object
+class URHO3D_EDITOR_API SceneViewAddon : public Object
 {
     URHO3D_OBJECT(SceneViewAddon, Object);
 
@@ -101,6 +104,8 @@ public:
     virtual void Initialize(SceneViewPage& page) {}
     /// Process input.
     virtual void ProcessInput(SceneViewPage& page, bool& mouseConsumed) {}
+    /// Return the transform target of this frame, or null. The first target in the input priority order wins.
+    virtual TransformTarget* GetTransformTarget(SceneViewPage& page) { return nullptr; }
     /// Update and render addon.
     virtual void Render(SceneViewPage& page) {}
     /// Apply hotkeys for given addon.
@@ -134,11 +139,14 @@ protected:
 };
 
 /// Tab that renders Scene and enables Scene manipulation.
-class SceneViewTab : public ResourceEditorTab
+class URHO3D_EDITOR_API SceneViewTab : public ResourceEditorTab
 {
     URHO3D_OBJECT(SceneViewTab, ResourceEditorTab);
 
 public:
+    /// Return the transform target of the addons, or null.
+    TransformTarget* FindTransformTarget(SceneViewPage& page) const;
+
     Signal<void(SceneViewPage& page, const Vector3& position)> OnLookAt;
     Signal<void(SceneViewPage& page, Scene* scene, SceneSelection& selection)> OnSelectionEditMenu;
 
@@ -366,7 +374,7 @@ private:
 };
 
 /// Helper function to query geometries from a scene.
-ea::vector<RayQueryResult> QueryGeometriesFromScene(Scene* scene, const Ray& ray,
+URHO3D_EDITOR_API ea::vector<RayQueryResult> QueryGeometriesFromScene(Scene* scene, const Ray& ray,
     RayQueryLevel level = RAY_TRIANGLE, float maxDistance = M_INFINITY, unsigned viewMask = DEFAULT_VIEWMASK);
 
 template <class T, class ... Args>

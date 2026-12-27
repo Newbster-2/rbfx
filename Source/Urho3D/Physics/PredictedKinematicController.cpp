@@ -7,11 +7,10 @@
 #include "Urho3D/Physics/PredictedKinematicController.h"
 
 #ifdef URHO3D_NETWORK
-    #include "Urho3D/Core/Context.h"
-    #include "Urho3D/Physics/KinematicCharacterController.h"
-    #include "Urho3D/Physics/PhysicsWorld.h"
-    #include "Urho3D/Scene/Node.h"
-    #include "Urho3D/Scene/Scene.h"
+#include "Urho3D/Core/Context.h"
+#include "Urho3D/Physics/KinematicCharacterController.h"
+#include "Urho3D/Scene/Node.h"
+#include "Urho3D/Scene/Scene.h"
 
 namespace Urho3D
 {
@@ -28,16 +27,6 @@ PredictedKinematicController::~PredictedKinematicController()
 void PredictedKinematicController::RegisterObject(Context* context)
 {
     context->AddFactoryReflection<PredictedKinematicController>(Category_Network);
-}
-
-Component* PredictedKinematicController::FindPhysicsWorld(Scene* scene) const
-{
-    return scene->GetComponent<PhysicsWorld>();
-}
-
-float PredictedKinematicController::GetPhysicsTimeStep() const
-{
-    return 1.0f / static_cast<PhysicsWorld*>(GetPhysicsWorldComponent())->GetFps();
 }
 
 Component* PredictedKinematicController::FindCharacterController(Node* node) const

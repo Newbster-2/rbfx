@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "../../EditorApi.h"
+
 #include "../../Core/SettingsManager.h"
 #include "../../Foundation/SceneViewTab.h"
 
@@ -17,7 +19,7 @@ namespace Urho3D
 void Foundation_TransformManipulator(Context* context, SceneViewTab* sceneViewTab);
 
 /// Addon to manage scene selection with mouse and render debug geometry.
-class TransformManipulator : public SceneViewAddon
+class URHO3D_EDITOR_API TransformManipulator : public SceneViewAddon
 {
     URHO3D_OBJECT(TransformManipulator, SceneViewAddon);
 
@@ -75,9 +77,10 @@ public:
     /// @}
 
 private:
-    void EnsureGizmoInitialized(SceneViewPage& scenePage);
+    /// Return the target of the selected nodes, or null if no node is selected.
+    TransformTarget* GetSelectionTarget(SceneViewPage& scenePage);
     void OnNodeTransformChanged(Node* node, const Transform& oldTransform);
-    TransformGizmoAxes GetCurrentAxes() const;
+    TransformGizmoAxes GetCurrentAxes(TransformGizmoOperation op) const;
 
     const WeakPtr<SettingsPage> settings_;
 

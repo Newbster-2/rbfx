@@ -8,6 +8,7 @@
 #include "Urho3D/Core/Context.h"
 #include "Urho3D/Core/Profiler.h"
 #include "Urho3D/Graphics/DebugRenderer.h"
+#include "Urho3D/Graphics/Geometry.h"
 #include "Urho3D/Graphics/Model.h"
 #include "Urho3D/IO/Log.h"
 #include "Urho3D/Math/Ray.h"
@@ -25,11 +26,6 @@
 #include "Urho3D/Physics/RigidBody.h"
 #include "Urho3D/Scene/Scene.h"
 #include "Urho3D/Scene/SceneEvents.h"
-#include "Urho3D/Scene/ScenePhysicsEvents.h"
-#ifdef URHO3D_NAVIGATION
-    #include "Urho3D/Navigation/NavBuildData.h"
-    #include "Urho3D/Navigation/NavigationDefs.h"
-#endif
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/JobSystemThreadPool.h>
@@ -507,7 +503,7 @@ struct PhysicsWorld::JoltData
 };
 
 PhysicsWorld::PhysicsWorld(Context* context)
-    : Component(context)
+    : PhysicsWorldBase(context)
     , triMeshCache_{MakeShared<CollisionGeometryDataCache>(context_, SHAPE_TRIANGLEMESH)}
     , convexCache_{MakeShared<CollisionGeometryDataCache>(context_, SHAPE_CONVEXHULL)}
     , gimpactTrimeshCache_{MakeShared<CollisionGeometryDataCache>(context_, SHAPE_GIMPACTMESH)}
@@ -1220,104 +1216,15 @@ void PhysicsWorld::SetDebugDepthTest(bool enable)
     debugDepthTest_ = enable;
 }
 
-void PhysicsWorld::OnSceneSet(Scene* previousScene, Scene* scene)
+void PhysicsWorld::CollectNavigationGeometry(Node* node, ea::vector<NavigationGeometryDesc>& result) const
 {
-    // Subscribe to the scene subsystem update, which will trigger the physics simulation step
-    if (scene)
+    for (const SharedPtr<Component>& component : node->GetComponents())
     {
-        scene_ = GetScene();
-        SubscribeToEvent(scene_, E_SCENESUBSYSTEMUPDATE, &PhysicsWorld::HandleSceneSubsystemUpdate);
-        SubscribeToEvent(scene_, E_WORLDORIGINUPDATE, &PhysicsWorld::HandleWorldOriginUpdate);
-#ifdef URHO3D_PARTICLE_GRAPH
-        SubscribeToEvent(scene_, E_PARTICLEBOUNCE, &PhysicsWorld::HandleParticleBounce);
-#endif
-#ifdef URHO3D_NAVIGATION
-        SubscribeToEvent(scene_, E_NAVIGATIONGEOMETRYCOLLECT, &PhysicsWorld::HandleNavigationGeometryCollect);
-        SubscribeToEvent(scene_, E_NAVIGATIONGEOMETRYBUILD, &PhysicsWorld::HandleNavigationGeometryBuild);
-#endif
-        SubscribeToEvent(scene_, E_PHYSICSSYNCSETUP, &PhysicsWorld::HandlePhysicsSyncSetup);
-        SubscribeToEvent(scene_, E_PHYSICSSYNCFREQUENCY, &PhysicsWorld::HandlePhysicsSyncFrequency);
-        SubscribeToEvent(scene_, E_PHYSICSSYNCUPDATE, &PhysicsWorld::HandlePhysicsSyncUpdate);
-    }
-    else
-    {
-        UnsubscribeFromEvent(E_SCENESUBSYSTEMUPDATE);
-        UnsubscribeFromEvent(E_WORLDORIGINUPDATE);
-#ifdef URHO3D_PARTICLE_GRAPH
-        UnsubscribeFromEvent(E_PARTICLEBOUNCE);
-#endif
-#ifdef URHO3D_NAVIGATION
-        UnsubscribeFromEvent(E_NAVIGATIONGEOMETRYCOLLECT);
-        UnsubscribeFromEvent(E_NAVIGATIONGEOMETRYBUILD);
-#endif
-        UnsubscribeFromEvent(E_PHYSICSSYNCSETUP);
-        UnsubscribeFromEvent(E_PHYSICSSYNCFREQUENCY);
-        UnsubscribeFromEvent(E_PHYSICSSYNCUPDATE);
-    }
-}
+        // Use compatible collision shapes: triangle mesh, convex hull and box.
+        if (component->GetType() != CollisionShape::GetTypeStatic())
+            continue;
 
-#ifdef URHO3D_PARTICLE_GRAPH
-void PhysicsWorld::HandleParticleBounce(StringHash eventType, VariantMap& eventData)
-{
-    using namespace ParticleBounce;
-    if (eventData[P_HANDLED].GetBool())
-        return;
-
-    auto* node = static_cast<Node*>(eventData[P_NODE].GetPtr());
-    auto* batch = static_cast<ParticleBounceBatch*>(eventData[P_BATCH].GetVoidPtr());
-    const float timeStep = eventData[P_TIMESTEP].GetFloat();
-    const float bounceFactor = eventData[P_BOUNCEFACTOR].GetFloat();
-    const float dampen = eventData[P_DAMPEN].GetFloat();
-    const Vector3 gravityStep = GetGravity() * timeStep;
-
-    for (unsigned i = 0; i < batch->numParticles_; ++i)
-    {
-        Vector3& pos = batch->positions_[i];
-        Vector3& velocity = batch->velocities_[i];
-
-        velocity += gravityStep;
-        PhysicsRaycastResult res;
-        const Vector3 offset = velocity * timeStep;
-
-        const float distance = offset.Length();
-        if (distance > 1e-6f)
-        {
-            Vector3 wp = node->LocalToWorld(pos);
-            const float radius = 0.1f;
-            SphereCast(res, Ray(wp, offset * (1.0f / distance)), radius, distance);
-            if (res.body_)
-            {
-                wp = wp.Lerp(res.position_, 0.99f);
-                pos = node->WorldToLocal(wp);
-                const float bounceScale = (1.0f + bounceFactor) * velocity.DotProduct(res.normal_);
-                velocity -= res.normal_ * bounceScale;
-                if (dampen > 0.0f)
-                    velocity *= (1.0f - dampen);
-            }
-            else
-                pos += offset;
-        }
-    }
-
-    eventData[P_HANDLED] = true;
-}
-#endif
-
-#ifdef URHO3D_NAVIGATION
-
-void PhysicsWorld::HandleNavigationGeometryCollect(StringHash eventType, VariantMap& eventData)
-{
-    using namespace NavigationGeometryCollect;
-    auto* node = static_cast<Node*>(eventData[P_NODE].GetPtr());
-    auto& geometryList = *static_cast<NavigationGeometryInfoVector*>(eventData[P_GEOMETRYLIST].GetVoidPtr());
-    const Matrix3x4 inverseRootTransform = eventData[P_INVERSEROOTTRANSFORM].GetMatrix3x4();
-    const auto areaId = static_cast<unsigned char>(eventData[P_AREAID].GetUInt());
-
-    ea::vector<CollisionShape*> collisionShapes;
-    node->GetComponents<CollisionShape>(collisionShapes);
-
-    for (CollisionShape* shape : collisionShapes)
-    {
+        auto* shape = static_cast<CollisionShape*>(component.Get());
         if (!shape->IsEnabledEffective())
             continue;
 
@@ -1325,48 +1232,48 @@ void PhysicsWorld::HandleNavigationGeometryCollect(StringHash eventType, Variant
         if ((type == SHAPE_BOX || type == SHAPE_TRIANGLEMESH || type == SHAPE_CONVEXHULL) && shape->GetCollisionShape())
         {
             const Matrix3x4 shapeTransform(shape->GetPosition(), shape->GetRotation(), shape->GetSize());
-
-            NavigationGeometryInfo info;
-            info.component_ = shape;
-            info.transform_ = inverseRootTransform * node->GetWorldTransform() * shapeTransform;
-            info.boundingBox_ = shape->GetWorldBoundingBox().Transformed(inverseRootTransform);
-            info.areaId_ = areaId;
-
-            geometryList.push_back(info);
-            eventData[P_HANDLED] = true;
+            result.push_back({shape, node->GetWorldTransform() * shapeTransform, shape->GetWorldBoundingBox()});
         }
     }
 }
 
-void PhysicsWorld::HandleNavigationGeometryBuild(StringHash eventType, VariantMap& eventData)
+bool PhysicsWorld::BuildNavigationGeometry(Component* component, const Matrix3x4& transform,
+    ea::vector<Vector3>& vertices, ea::vector<unsigned>& indices) const
 {
-    using namespace NavigationGeometryBuild;
-    auto* shape = dynamic_cast<CollisionShape*>(static_cast<Component*>(eventData[P_COMPONENT].GetPtr()));
+    auto* shape = dynamic_cast<CollisionShape*>(component);
     if (!shape)
-        return;
+        return false;
 
-    auto& build = *static_cast<NavBuildData*>(eventData[P_BUILDDATA].GetVoidPtr());
-    const Matrix3x4 transform = eventData[P_TRANSFORM].GetMatrix3x4();
-    const auto areaId = static_cast<unsigned char>(eventData[P_AREAID].GetUInt());
-    const unsigned destVertexStart = build.vertices_.size();
-
+    const unsigned destVertexStart = vertices.size();
     switch (shape->GetShapeType())
     {
     case SHAPE_TRIANGLEMESH:
-        eventData[P_MODEL] = shape->GetModel();
-        eventData[P_LODLEVEL] = shape->GetLodLevel();
+        if (Model* model = shape->GetModel())
+        {
+            const unsigned lodLevel = shape->GetLodLevel();
+            for (unsigned i = 0; i < model->GetNumGeometries(); ++i)
+            {
+                if (Geometry* geometry = model->GetGeometry(i, lodLevel))
+                {
+                    const unsigned vertexStart = vertices.size();
+                    const unsigned indexStart = indices.size();
+                    geometry->GetShapeData(vertices, indices);
+                    for (unsigned j = vertexStart; j < vertices.size(); ++j)
+                        vertices[j] = transform * vertices[j];
+                    for (unsigned j = indexStart; j < indices.size(); ++j)
+                        indices[j] += vertexStart;
+                }
+            }
+        }
         break;
 
     case SHAPE_CONVEXHULL:
-        if (auto* data = static_cast<ConvexData*>(shape->GetGeometryData()))
+        if (const auto* data = static_cast<const ConvexData*>(shape->GetGeometryData()))
         {
-            for (unsigned j = 0; j < data->vertexCount_; ++j)
-                build.vertices_.push_back(transform * data->vertexData_[j]);
-
-            for (unsigned j = 0; j < data->indexCount_; ++j)
-                build.indices_.push_back(data->indexData_[j] + destVertexStart);
-
-            build.areaIds_.insert(build.areaIds_.end(), data->indexCount_ / 3, areaId);
+            for (unsigned i = 0; i < data->vertexCount_; ++i)
+                vertices.push_back(transform * data->vertexData_[i]);
+            for (unsigned i = 0; i < data->indexCount_; ++i)
+                indices.push_back(data->indexData_[i] + destVertexStart);
         }
         break;
 
@@ -1375,63 +1282,34 @@ void PhysicsWorld::HandleNavigationGeometryBuild(StringHash eventType, VariantMa
         for (const Vector3& corner : {Vector3(-0.5f, 0.5f, -0.5f), Vector3(0.5f, 0.5f, -0.5f),
                  Vector3(0.5f, -0.5f, -0.5f), Vector3(-0.5f, -0.5f, -0.5f), Vector3(-0.5f, 0.5f, 0.5f),
                  Vector3(0.5f, 0.5f, 0.5f), Vector3(0.5f, -0.5f, 0.5f), Vector3(-0.5f, -0.5f, 0.5f)})
-            build.vertices_.push_back(transform * corner);
+            vertices.push_back(transform * corner);
 
-        const unsigned indices[] = {
-            0, 1, 2, 0, 2, 3, 1, 5, 6, 1, 6, 2, 4, 5, 1, 4, 1, 0, 5, 4, 7, 5, 7, 6,
-            4, 0, 3, 4, 3, 7, 1, 0, 4, 1, 4, 5
-        };
-
-        for (unsigned index : indices)
-            build.indices_.push_back(index + destVertexStart);
-
-        build.areaIds_.insert(build.areaIds_.end(), ea::size(indices) / 3, areaId);
+        const unsigned boxIndices[] = {0, 1, 2, 0, 2, 3, 1, 5, 6, 1, 6, 2, 4, 5, 1, 4, 1, 0, 5, 4, 7, 5, 7, 6,
+            4, 0, 3, 4, 3, 7, 1, 0, 4, 1, 4, 5};
+        for (unsigned index : boxIndices)
+            indices.push_back(index + destVertexStart);
         break;
     }
 
-    default:
-        break;
+    default: break;
     }
+    return true;
 }
 
-#endif
-
-void PhysicsWorld::HandlePhysicsSyncSetup(StringHash eventType, VariantMap& eventData)
+void PhysicsWorld::OnSceneSet(Scene* previousScene, Scene* scene)
 {
-    using namespace PhysicsSyncSetup;
-    if (eventData[P_ENABLE].GetBool())
+    // Subscribe to the scene subsystem update, which will trigger the physics simulation step
+    if (scene)
     {
-        if (!wasInterpolated_)
-            wasInterpolated_ = GetInterpolation();
-        SetManualUpdate(true);
-        if (eventData[P_SERVER].GetBool())
-            SetInterpolation(false);
+        scene_ = GetScene();
+        SubscribeToEvent(scene_, E_SCENESUBSYSTEMUPDATE, &PhysicsWorld::HandleSceneSubsystemUpdate);
+        SubscribeToEvent(scene_, E_WORLDORIGINUPDATE, &PhysicsWorld::HandleWorldOriginUpdate);
     }
-    // A world that replaces a destroyed synchronized world stays untouched.
-    else if (wasInterpolated_)
+    else
     {
-        SetManualUpdate(false);
-        SetInterpolation(*wasInterpolated_);
-        wasInterpolated_ = ea::nullopt;
+        UnsubscribeFromEvent(E_SCENESUBSYSTEMUPDATE);
+        UnsubscribeFromEvent(E_WORLDORIGINUPDATE);
     }
-}
-
-void PhysicsWorld::HandlePhysicsSyncFrequency(StringHash eventType, VariantMap& eventData)
-{
-    using namespace PhysicsSyncFrequency;
-    if (wasInterpolated_)
-        eventData[P_FPS] = static_cast<unsigned>(GetFps());
-}
-
-void PhysicsWorld::HandlePhysicsSyncUpdate(StringHash eventType, VariantMap& eventData)
-{
-    using namespace PhysicsSyncUpdate;
-    if (!wasInterpolated_)
-        return;
-
-    const float overtime = GetInterpolation() ? eventData[P_ACCUMULATEDTIME].GetFloat() : 0.0f;
-    const auto& sync = *static_cast<const ea::optional<NetworkFrameSync>*>(eventData[P_SYNC].GetVoidPtr());
-    CustomUpdate(eventData[P_NUMSTEPS].GetUInt(), eventData[P_TIMESTEP].GetFloat(), overtime, sync);
 }
 
 void PhysicsWorld::HandleSceneSubsystemUpdate(StringHash eventType, VariantMap& eventData)
@@ -1456,7 +1334,9 @@ void PhysicsWorld::PreUpdate(float timeStep)
     VariantMap& eventData = GetEventDataMap();
     eventData[P_WORLD] = this;
     eventData[P_TIMESTEP] = timeStep;
-    SendEvent(E_PHYSICSPREUPDATE, eventData);
+    // Update events are sent on behalf of the scene.
+    if (scene_)
+        scene_->SendEvent(E_PHYSICSPREUPDATE, eventData);
 }
 
 void PhysicsWorld::PostUpdate(float timeStep, float overtime)
@@ -1467,7 +1347,8 @@ void PhysicsWorld::PostUpdate(float timeStep, float overtime)
     eventData[P_WORLD] = this;
     eventData[P_TIMESTEP] = timeStep;
     eventData[P_OVERTIME] = overtime;
-    SendEvent(E_PHYSICSPOSTUPDATE, eventData);
+    if (scene_)
+        scene_->SendEvent(E_PHYSICSPOSTUPDATE, eventData);
 }
 
 void PhysicsWorld::PreStep(float timeStep)
@@ -1483,7 +1364,9 @@ void PhysicsWorld::PreStep(float timeStep)
         eventData[P_NETWORKFRAME] = static_cast<long long>(synchronizedStep_->networkFrame_);
         synchronizedStep_ = ea::nullopt;
     }
-    SendEvent(E_PHYSICSPRESTEP, eventData);
+    // Fixed update events are sent on behalf of the scene.
+    if (scene_)
+        scene_->SendEvent(E_PHYSICSPRESTEP, eventData);
 
     VariantMap& characterData = GetEventDataMap();
     characterData[PhysicsCharacterStep::P_WORLD] = this;
@@ -1509,7 +1392,8 @@ void PhysicsWorld::PostStep(float timeStep)
     VariantMap& eventData = GetEventDataMap();
     eventData[P_WORLD] = this;
     eventData[P_TIMESTEP] = timeStep;
-    SendEvent(E_PHYSICSPOSTSTEP, eventData);
+    if (scene_)
+        scene_->SendEvent(E_PHYSICSPOSTSTEP, eventData);
 }
 
 namespace

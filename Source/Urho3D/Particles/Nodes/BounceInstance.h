@@ -5,19 +5,14 @@
 #pragma once
 
 #include "Urho3D/Particles/Nodes/ApplyForce.h"
-#if URHO3D_PHYSICS
-#include "Urho3D/Physics/PhysicsWorld.h"
-#else
-#include "Urho3D/Scene/ScenePhysicsEvents.h"
-#endif
-#include "Urho3D/Scene/Node.h"
 #include "Urho3D/Math/Ray.h"
+#include "Urho3D/Physics/PhysicsWorldBase.h"
+#include "Urho3D/Scene/Node.h"
 #include "Urho3D/Scene/Scene.h"
 
 namespace Urho3D
 {
 class ParticleGraphSystem;
-class PhysicsWorld;
 
 namespace ParticleGraphNodes
 {
@@ -26,56 +21,26 @@ class BounceInstance final : public Bounce::InstanceBase
 {
 public:
     void RayCastAndBounce(
-        const UpdateContext& context, Node* node, PhysicsWorld* physics, Vector3& pos, Vector3& velocity);
+        const UpdateContext& context, Node* node, PhysicsWorldBase* physics, Vector3& pos, Vector3& velocity);
 
     void operator()(const UpdateContext& context, unsigned numParticles, const SparseSpan<Vector3>& pin0,
         const SparseSpan<Vector3>& pin1, const SparseSpan<Vector3>& pin2, const SparseSpan<Vector3>& pin3)
     {
-#if URHO3D_PHYSICS
         auto node = GetNode();
-        auto physics = GetScene()->GetComponent<PhysicsWorld>();
+        auto physics = GetScene()->GetDerivedComponent<PhysicsWorldBase>();
         for (unsigned i = 0; i < numParticles; ++i)
         {
             pin2[i] = pin0[i];
             pin3[i] = pin1[i];
             RayCastAndBounce(context, node, physics, pin2[i], pin3[i]);
         }
-#else
-        if (numParticles == 0)
-            return;
-        using namespace ParticleBounce;
-        for (unsigned i = 0; i < numParticles; ++i)
-        {
-            pin2[i] = pin0[i];
-            pin3[i] = pin1[i];
-        }
-
-        auto bounce = static_cast<Bounce*>(GetGraphNode());
-        Scene* scene = GetScene();
-        ParticleBounceBatch batch{pin2, pin3, numParticles};
-        VariantMap& eventData = scene->GetEventDataMap();
-        eventData[P_NODE] = GetNode();
-        eventData[P_BATCH] = static_cast<void*>(&batch);
-        eventData[P_TIMESTEP] = context.timeStep_;
-        eventData[P_BOUNCEFACTOR] = bounce->GetBounceFactor();
-        eventData[P_DAMPEN] = bounce->GetDampen();
-        eventData[P_HANDLED] = false;
-        scene->SendEvent(E_PARTICLEBOUNCE, eventData);
-
-        if (!eventData[P_HANDLED].GetBool())
-        {
-            for (unsigned i = 0; i < numParticles; ++i)
-                pin2[i] += pin3[i] * context.timeStep_;
-        }
-#endif
     }
 };
 
 inline void BounceInstance::RayCastAndBounce(
-    const UpdateContext& context, Node* node, PhysicsWorld* physics, Vector3& pos,
+    const UpdateContext& context, Node* node, PhysicsWorldBase* physics, Vector3& pos,
     Vector3& velocity)
 {
-#if URHO3D_PHYSICS
     if (physics)
     {
         auto bounce = static_cast<Bounce*>(GetGraphNode());
@@ -109,7 +74,6 @@ inline void BounceInstance::RayCastAndBounce(
         }
         return;
     }
-#endif
     pos += velocity * context.timeStep_;
 }
 
