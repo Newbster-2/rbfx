@@ -7,6 +7,7 @@
 #include "_VertexTransform.glsl"
 #include "_GammaCorrection.glsl"
 #include "_Fog.glsl"
+#include "_Sky.glsl"
 
 #ifdef URHO3D_TEXTURE_SKY
     SAMPLER(0, samplerCube sSky)
@@ -33,20 +34,16 @@ void main()
 #ifdef URHO3D_PIXEL_SHADER
 void main()
 {
-    half3 color = GetFog(STEREO_VAR(cCameraPos).xyz + vFarRay, 1.0).rgb;
 #ifdef URHO3D_TEXTURE_SKY
-    // The fog hides the texture at the horizon and below. Same curve as in GetAirColor, so far objects fit in. Sun glow and ground fog stay in front.
-    vec3 direction = normalize(vFarRay);
-    half low = 1.0 - clamp(direction.y, 0.0, 1.0);
-    low *= low;
-    half clear = 1.0 - low * low;
+    half3 sky = texture(sSky, normalize(vFarRay)).rgb;
     #if URHO3D_TEXTURE_SKY == 1
-        half3 sky = Texture_ToLight_1(texture(sSky, direction).rgb);
+        sky = Texture_ToLight_1(sky);
     #else
-        half3 sky = Texture_ToLight_2(texture(sSky, direction).rgb);
+        sky = Texture_ToLight_2(sky);
     #endif
-    half3 plain = GetAirColor(direction) - GetSunGlow(direction);
-    color += (mix(cFogColor, sky, clear) - plain) * GetGroundFogFactor(vFarRay * min(1.0, cFogParams.x));
+    half3 color = GetSkyFragmentColor(sky, vFarRay);
+#else
+    half3 color = GetFog(STEREO_VAR(cCameraPos).xyz + vFarRay, 1.0).rgb;
 #endif
     gl_FragColor = vec4(color, 1.0);
 }

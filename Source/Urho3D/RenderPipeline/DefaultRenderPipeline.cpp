@@ -449,8 +449,12 @@ void DefaultRenderPipelineView::Render()
         "OpaqueLight", camera, opaquePass_->GetLightBatches(), {}, cameraParameters, frameParameters_);
     if (camera->IsSkyVisible())
         RenderSky(*camera);
-    sceneProcessor_->RenderSceneBatches(
-        "PostOpaque", camera, postOpaquePass_->GetBaseBatches(), {}, cameraParameters, frameParameters_);
+    // This pass is the sky's: fog of the camera's own (under water) hides it.
+    if (!camera->HasOwnFog())
+    {
+        sceneProcessor_->RenderSceneBatches(
+            "PostOpaque", camera, postOpaquePass_->GetBaseBatches(), {}, cameraParameters, frameParameters_);
+    }
 
     if (renderPath_)
     {

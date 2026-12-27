@@ -1,0 +1,3 @@
+<technique vs="M_SkyModel" ps="M_SkyModel">
+    <pass name="postopaque" depthwrite="false" />
+</technique>

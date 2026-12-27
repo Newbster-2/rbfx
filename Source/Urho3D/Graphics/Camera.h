@@ -302,6 +302,8 @@ public:
     void SetFog(const Color& color, float start, float end);
     /// Back to the zone's fog.
     void ClearFog() { ownFog_ = false; }
+    /// Return whether the camera has its own fog.
+    bool HasOwnFog() const { return ownFog_; }
 
     /// Return effective fog color considering current zone.
     const Color& GetEffectiveFogColor() const;
