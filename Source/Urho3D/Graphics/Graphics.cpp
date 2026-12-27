@@ -146,7 +146,7 @@ bool Graphics::SetScreenMode(const WindowSettings& windowSettings)
             renderDevice_ = MakeShared<RenderDevice>(context_, settings_, windowSettings);
             context_->RegisterSubsystem(renderDevice_);
         }
-        catch (const RuntimeException& ex)
+        catch (const std::exception& ex) // Diligent throws std::runtime_error, e.g. without a Vulkan driver
         {
             URHO3D_LOGERROR("Failed to create render device: {}", ex.what());
             return false;

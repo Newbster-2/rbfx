@@ -515,7 +515,22 @@ bool Engine::Initialize(const StringVariantMap& applicationParameters, const Str
             SetParameter(EP_MONITOR, eventData[P_MONITOR].GetInt());
         });
 
-        if (!graphics->SetDefaultWindowModes(windowSettings))
+        bool started = graphics->SetDefaultWindowModes(windowSettings);
+        // Without a driver for the chosen backend, take the next one that starts. XR is tied to its own.
+        for (const RenderBackend other : GetSupportedRenderBackends())
+        {
+            if (started || needXR)
+                break;
+            if (other == backend)
+                continue;
+            URHO3D_LOGWARNING("{} can't start here, trying {}", ToString(graphicsSettings.backend_), ToString(other));
+            graphicsSettings.backend_ = other;
+            graphicsSettings.shaderTranslationPolicy_ = SelectShaderTranslationPolicy(
+                other, GetParameter(EP_SHADER_POLICY).GetOptional<ShaderTranslationPolicy>());
+            graphics->Configure(graphicsSettings);
+            started = graphics->SetDefaultWindowModes(windowSettings);
+        }
+        if (!started)
             return false;
 
         if (HasParameter(EP_WINDOW_POSITION_X) && HasParameter(EP_WINDOW_POSITION_Y))

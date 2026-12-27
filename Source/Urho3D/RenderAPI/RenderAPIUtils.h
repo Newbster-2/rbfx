@@ -11,6 +11,7 @@
 #include <EASTL/optional.h>
 #include <EASTL/string.h>
 #include <EASTL/string_view.h>
+#include <EASTL/vector.h>
 
 namespace Urho3D
 {
@@ -36,6 +37,8 @@ URHO3D_API bool IsDepthTextureFormat(TextureFormat format);
 URHO3D_API bool IsDepthStencilTextureFormat(TextureFormat format);
 URHO3D_API bool IsColorTextureFormat(TextureFormat format);
 
+/// Backends in this build, in the order they are tried when the chosen one can't start.
+URHO3D_API const ea::vector<RenderBackend>& GetSupportedRenderBackends();
 URHO3D_API RenderBackend SelectRenderBackend(ea::optional<RenderBackend> requestedBackend);
 URHO3D_API ShaderTranslationPolicy SelectShaderTranslationPolicy(
     RenderBackend backend, ea::optional<ShaderTranslationPolicy> requestedPolicy);

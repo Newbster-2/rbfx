@@ -89,6 +89,17 @@ void RenderContext::SetRenderTargets(OptionalRawTextureRTV depthStencil, ea::spa
 
     handle_->SetRenderTargets(currentRenderTargets_.size(), currentRenderTargets_.data(), currentDepthStencil_,
         Diligent::RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+
+#if GL_SUPPORTED
+    // NVIDIA converts to sRGB in a window that says it doesn't: allow it only in one that does.
+    if (renderDevice_->GetBackend() == RenderBackend::OpenGL)
+    {
+        if (!isRenderTargetsSwapChain || IsTextureFormatSRGB(currentOutputDesc_.renderTargetFormats_[0]))
+            glEnable(GL_FRAMEBUFFER_SRGB);
+        else
+            glDisable(GL_FRAMEBUFFER_SRGB);
+    }
+#endif
 }
 
 void RenderContext::SetFullViewport()

@@ -240,12 +240,31 @@ bool IsColorTextureFormat(TextureFormat format)
         && !IsDepthTextureFormat(format);
 }
 
+const ea::vector<RenderBackend>& GetSupportedRenderBackends()
+{
+    static const ea::vector<RenderBackend> supportedBackends{
+#if D3D11_SUPPORTED
+        RenderBackend::D3D11,
+#endif
+#if D3D12_SUPPORTED
+        RenderBackend::D3D12,
+#endif
+#if VULKAN_SUPPORTED
+        RenderBackend::Vulkan,
+#endif
+#if GL_SUPPORTED || GLES_SUPPORTED
+        RenderBackend::OpenGL,
+#endif
+    };
+    return supportedBackends;
+}
+
 RenderBackend SelectRenderBackend(ea::optional<RenderBackend> requestedBackend)
 {
     static const EnumArray<RenderBackend, PlatformId> defaultBackend{{
         RenderBackend::D3D11, // Windows
         RenderBackend::D3D11, // UniversalWindowsPlatform
-        RenderBackend::OpenGL, // Linux
+        RenderBackend::Vulkan, // Linux
         RenderBackend::OpenGL, // Android
         RenderBackend::OpenGL, // RaspberryPi
         RenderBackend::OpenGL, // MacOS
@@ -254,21 +273,8 @@ RenderBackend SelectRenderBackend(ea::optional<RenderBackend> requestedBackend)
         RenderBackend::OpenGL, // Web
     }};
 
-    ea::vector<RenderBackend> supportedBackends;
-#if D3D11_SUPPORTED
-    supportedBackends.push_back(RenderBackend::D3D11);
-#endif
-#if D3D12_SUPPORTED
-    supportedBackends.push_back(RenderBackend::D3D12);
-#endif
-#if GL_SUPPORTED || GLES_SUPPORTED
-    supportedBackends.push_back(RenderBackend::OpenGL);
-#endif
-#if VULKAN_SUPPORTED
-    supportedBackends.push_back(RenderBackend::Vulkan);
-#endif
-
-    URHO3D_ASSERT(!supportedBackends.empty(), "Unexpected engine configuration");\
+    const ea::vector<RenderBackend>& supportedBackends = GetSupportedRenderBackends();
+    URHO3D_ASSERT(!supportedBackends.empty(), "Unexpected engine configuration");
 
     const PlatformId platform = GetPlatform();
     const RenderBackend backend = requestedBackend.value_or(defaultBackend[platform]);
