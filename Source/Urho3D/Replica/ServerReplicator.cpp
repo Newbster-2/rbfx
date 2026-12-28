@@ -230,18 +230,35 @@ void ClientSynchronizationState::SendMessages()
         synchronizationMagic_ = magic;
     }
 
-    // Send clock updates
+    // Send clock updates: periodically, and at once when the server has stalled and skipped frames.
+    // Otherwise client would run ahead of the server, extrapolating, until the next periodic update.
     const float clockInterval = GetSetting(NetworkSettings::PeriodicClockInterval).GetFloat();
-    if (clockTimeAccumulator_ >= clockInterval)
+    const bool isPeriodicUpdate = clockTimeAccumulator_ >= clockInterval;
+    if (isPeriodicUpdate)
     {
         clockTimeAccumulator_ = Fract(clockTimeAccumulator_ / clockInterval) * clockInterval;
 
         UpdateInputDelay();
         UpdateInputBuffer();
+    }
 
+    if (isPeriodicUpdate || IsFrameLate())
+    {
+        latestSentClock_ = ea::make_pair(frame_, frameLocalTime_);
         const MsgSceneClock msg{frame_, frameLocalTime_, inputDelay_ + inputBufferSize_};
         WriteSerializedMessage(*peer_->GetConnection(), MSG_SCENE_CLOCK, msg, PacketType::UnreliableUnordered);
     }
+}
+
+bool ClientSynchronizationState::IsFrameLate() const
+{
+    if (!latestSentClock_)
+        return false;
+
+    const float frameDurationMs = 1000.0f / updateFrequency_;
+    const float expectedMs = static_cast<int>(frame_ - latestSentClock_->first) * frameDurationMs;
+    const auto elapsedMs = static_cast<int>(frameLocalTime_ - latestSentClock_->second);
+    return elapsedMs - expectedMs > frameDurationMs;
 }
 
 void ClientSynchronizationState::UpdateInputDelay()

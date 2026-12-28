@@ -124,6 +124,8 @@ private:
     void UpdateInputBuffer();
     void ProcessSynchronized(const MsgSynchronized& msg);
     unsigned MakeMagic() const;
+    /// Whether current frame started later than the client expects from the latest clock update, by more than a frame.
+    bool IsFrameLate() const;
 
     static constexpr unsigned InputStatsSafetyLimit = 64;
 
@@ -142,6 +144,7 @@ private:
     unsigned inputBufferSize_{};
 
     float clockTimeAccumulator_{};
+    ea::optional<ea::pair<NetworkFrame, unsigned>> latestSentClock_;
 };
 
 /// Scene replication state specific to individual client connection.
