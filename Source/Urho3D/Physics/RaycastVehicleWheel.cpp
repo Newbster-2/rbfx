@@ -6,6 +6,7 @@
 
 #include "Urho3D/Core/Context.h"
 #include "Urho3D/Physics/RaycastVehicle.h"
+#include "Urho3D/Physics/RigidBody.h"
 #include "Urho3D/Scene/Node.h"
 
 namespace Urho3D
@@ -198,5 +199,15 @@ DEFINE_ACCESSOR(GetContactPosition, SetContactPosition, contactPosition_, Vector
 DEFINE_ACCESSOR(GetContactNormal, SetContactNormal, contactNormal_, Vector3);
 
 #undef DEFINE_ACCESSOR
+
+RigidBody* RaycastVehicleWheel::GetContactBody() const
+{
+    return contactBody_;
+}
+
+void RaycastVehicleWheel::SetContactBody(RigidBody* body)
+{
+    contactBody_ = body;
+}
 
 } // namespace Urho3D

@@ -14,6 +14,7 @@ namespace Urho3D
 struct RaycastVehicleData;
 
 class RaycastVehicle;
+class RigidBody;
 
 class URHO3D_API RaycastVehicleWheel : public Component
 {
@@ -153,6 +154,11 @@ public:
     /// Set slide speed: m/s over the ground from which the wheel slides.
     void SetSlideSpeed(float speed);
 
+    /// Get ground grip.
+    float GetGroundGrip() const { return groundGrip_; }
+    /// Set ground grip: what the ground it is on leaves of its grip and slide grip (1: all). Set from code, never saved.
+    void SetGroundGrip(float grip) { groundGrip_ = grip; }
+
     /// Get whether the vehicle's handbrake locks this wheel.
     bool GetHandbrake() const;
     /// Set whether the vehicle's handbrake locks this wheel.
@@ -207,6 +213,11 @@ public:
     bool IsInContact() const;
     /// Set in contact. Executed by physics simulation.
     void SetInContact(bool isInContact);
+
+    /// Get the body it stands on, null in the air.
+    RigidBody* GetContactBody() const;
+    /// Set the body it stands on. Executed by physics simulation.
+    void SetContactBody(RigidBody* body);
 
     /// Update connection point and rotation.
     void ConnectionPointFromTransform();
@@ -272,6 +283,8 @@ private:
     float skidInfoCumulative_{DefaultSkidInfoCumulative};
     float sideSlipSpeed_{DefaultSideSlipSpeed};
     bool isInContact{};
+    WeakPtr<RigidBody> contactBody_;
+    float groundGrip_{1.0f};
 
     unsigned wheelIndex_{UINT_MAX};
     WeakPtr<RaycastVehicle> vehicle_{};

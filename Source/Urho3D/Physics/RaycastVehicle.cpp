@@ -114,6 +114,7 @@ struct RaycastWheelData
     Vector3 contactPoint_;
     Vector3 contactNormal_;
     bool isInContact_{};
+    RigidBody* contactBody_{};  // of the last ray cast, handed to the wheel at once
 
     float suspensionLength_{};
     float suspensionRelativeVelocity_{};
@@ -205,6 +206,7 @@ struct RaycastVehicleData
         const float rayLength = restLength + wheel.GetRadius();
 
         data.isInContact_ = false;
+        data.contactBody_ = nullptr;
 
         const JPH::RRayCast ray(ToJoltVec3(data.hardPoint_), ToJoltVec3(data.direction_ * rayLength));
         JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> collector;
@@ -218,6 +220,7 @@ struct RaycastVehicleData
             {
                 const JPH::RVec3 point = ray.GetPointOnRay(collector.mHit.mFraction);
                 data.isInContact_ = true;
+                data.contactBody_ = reinterpret_cast<RigidBody*>(lock.GetBody().GetUserData());
                 data.contactPoint_ = ToVector3(point);
                 data.contactNormal_ =
                     GetRayHitNormal(lock.GetBody(), collector.mHit.mSubShapeID2, point, data.direction_);
@@ -354,6 +357,7 @@ struct RaycastVehicleData
                     const float forwardSlip = wheel.IsLocked() ? forwardSpeed : data.spin_;
                     const float slip = Sqrt(sideSpeed * sideSpeed + forwardSlip * forwardSlip);
                     hold.grip_ = slip > wheel.GetSlideSpeed() ? wheel.GetSlideGrip() : wheel.GetGrip();
+                    hold.grip_ *= wheel.GetGroundGrip();
                 }
 
                 // What the ground is asked to take of the engine's push (not of the brake's)
@@ -698,6 +702,7 @@ void RaycastVehicle::FixedPostUpdate(float timeStep)
         RaycastVehicleWheel* wheel = data.wheel_;
         float skidInfoCumulative = wheel->GetSkidInfoCumulative();
         wheel->SetInContact(data.isInContact_);
+        wheel->SetContactBody(data.contactBody_);
         if (!data.isInContact_ && wheel->GetEngineForce() != 0.0f)
         {
             const float delta = inAirRPM_ != 0.0f
